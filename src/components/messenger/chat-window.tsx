@@ -23,6 +23,7 @@ import {
   PinOff,
   Reply,
   Pencil,
+  PencilLine,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -42,6 +43,7 @@ import { cn } from "@/lib/utils";
 import { MessageBubbleItem } from "./message-bubble-item";
 import { MessageAlbumItem } from "./message-album-item";
 import { MessageActionSheet } from "./message-action-sheet";
+import { NicknameModal } from "./nickname-modal";
 
 const QUICK_EMOJIS = ["🎂", "🎉", "❤️", "🥰", "😂", "🙏", "👍", "🔥", "✨", "💐"];
 
@@ -80,6 +82,8 @@ export function ChatWindow({
     hideMultipleForMe,
     clearConversationForMe,
     isClearingConversation,
+    setChatNickname,
+    isSettingNickname,
     toggleReaction,
     togglePin,
   } = useConversation(currentUserId, friend.friend_id, isAccepted);
@@ -94,6 +98,7 @@ export function ChatWindow({
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [showMediaGallery, setShowMediaGallery] = useState(false);
   const [showPinnedModal, setShowPinnedModal] = useState(false);
+  const [showNicknameModal, setShowNicknameModal] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [confirmUnfriend, setConfirmUnfriend] = useState(false);
   const [lightboxState, setLightboxState] = useState<{ urls: string[]; index: number } | null>(null);
@@ -585,6 +590,18 @@ export function ChatWindow({
                         type="button"
                         onClick={() => {
                           setShowHeaderMenu(false);
+                          setShowNicknameModal(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-foreground hover:bg-primary/10 hover:text-primary font-semibold transition-colors cursor-pointer mb-0.5"
+                      >
+                        <PencilLine className="w-3.5 h-3.5 text-primary" />
+                        <span>Đặt biệt danh</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHeaderMenu(false);
                           setShowClearConfirm(true);
                         }}
                         className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-foreground hover:bg-rose-500/10 hover:text-rose-500 font-semibold transition-colors cursor-pointer mb-0.5"
@@ -785,7 +802,6 @@ export function ChatWindow({
                       isLastMine={group.messages.some((m) => m.id === lastMyMessageId)}
                       replyTarget={replyTarget}
                       highlightedMessageId={highlightedMessageId}
-                      onOpenMenu={(m) => setActiveActionMessage(m)}
                       onOpenMenu={(m) => {
                         setActiveActionAlbum(group.messages);
                         setActiveActionMessage(m);
@@ -808,7 +824,6 @@ export function ChatWindow({
                       isLastMine={group.message.id === lastMyMessageId}
                       replyTarget={replyTarget}
                       isHighlighted={highlightedMessageId === group.message.id}
-                      onOpenMenu={(m) => setActiveActionMessage(m)}
                       onOpenMenu={(m) => {
                         setActiveActionAlbum(null);
                         setActiveActionMessage(m);
@@ -1099,7 +1114,6 @@ export function ChatWindow({
         currentUserId={currentUserId}
         friendName={friend.display_name}
         pinnedCount={pinnedMessages.length}
-        onClose={() => setActiveActionMessage(null)}
         onClose={() => {
           setActiveActionMessage(null);
           setActiveActionAlbum(null);
@@ -1304,6 +1318,16 @@ export function ChatWindow({
           </AnimatePresence>,
           document.body
         )}
+
+      {/* Modal Đặt biệt danh cho 1 phía hoặc cả 2 phía */}
+      <NicknameModal
+        open={showNicknameModal}
+        friend={friend}
+        currentUserId={currentUserId}
+        isSaving={isSettingNickname}
+        onClose={() => setShowNicknameModal(false)}
+        onSave={setChatNickname}
+      />
 
       {/* Modal Cảnh báo Xác nhận Xóa toàn bộ đoạn chat (chỉ xóa ở phía mình) */}
       {mounted &&

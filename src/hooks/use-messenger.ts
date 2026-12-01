@@ -1276,6 +1276,64 @@ export function useConversation(
     },
   });
 
+  // 7. Đặt / Xóa biệt danh cho 1 phía (chỉ mình thấy) hoặc cả 2 phía (đồng bộ Realtime)
+  const setChatNicknameMutation = useMutation({
+    mutationFn: async (params: {
+      friendshipId: string;
+      targetUserId: string;
+      nickname: string;
+      scope: "one_side" | "both_sides";
+    }) => {
+      if (!currentUserId) throw new Error("Bạn chưa đăng nhập.");
+      const { data, error } = await (supabase as any).rpc("set_chat_nickname", {
+        p_friendship_id: params.friendshipId,
+        p_target_user_id: params.targetUserId,
+        p_nickname: params.nickname.trim(),
+        p_scope: params.scope,
+      });
+
+      if (error) {
+        if (String(error.code) === "42883" || String(error.code) === "PGRST202") {
+          throw new Error(
+            "Vui lòng chạy migration 025 (20261201_025_messenger_nicknames.sql) trên Supabase để dùng tính năng đặt biệt danh."
+          );
+        }
+        throw error;
+      }
+      if (data && data.success === false) {
+        throw new Error(data.message || "Không thể lưu biệt danh.");
+      }
+      return data;
+    },
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["messenger-network", currentUserId] });
+      const cleaned = vars.nickname.trim();
+      if (!cleaned) {
+        toast({
+          title:
+            vars.scope === "both_sides"
+              ? "Đã gỡ biệt danh chung (cả 2 phía)"
+              : "Đã gỡ biệt danh riêng (1 phía)",
+          variant: "success",
+        });
+      } else {
+        toast({
+          title:
+            vars.scope === "both_sides"
+              ? `Đã đặt biệt danh "${cleaned}" cho cả 2 phía`
+              : `Đã đặt biệt danh "${cleaned}" (chỉ mình bạn thấy)`,
+          variant: "success",
+        });
+      }
+    },
+    onError: (err: any) => {
+      toast({
+        title: err?.message || "Không thể cập nhật biệt danh",
+        variant: "error",
+      });
+    },
+  });
+
   return {
     messages,
     pinnedMessages,
@@ -1306,6 +1364,13 @@ export function useConversation(
       hideMultipleForMeMutation.mutateAsync(messageIds),
     clearConversationForMe: () => clearConversationForMeMutation.mutateAsync(),
     isClearingConversation: clearConversationForMeMutation.isPending,
+    setChatNickname: (params: {
+      friendshipId: string;
+      targetUserId: string;
+      nickname: string;
+      scope: "one_side" | "both_sides";
+    }) => setChatNicknameMutation.mutateAsync(params),
+    isSettingNickname: setChatNicknameMutation.isPending,
     toggleReaction: (params: { messageId: string; emoji: string }) =>
       toggleReactionMutation.mutateAsync(params),
     togglePin: (msg: ChatMessage) => togglePinMutation.mutateAsync(msg),

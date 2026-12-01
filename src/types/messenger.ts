@@ -1,4 +1,5 @@
 export type FriendshipStatus = "pending" | "accepted" | "declined";
+export type NicknameScope = "one_side" | "both_sides";
 
 export interface FriendNetworkItem {
   friendship_id: string;
@@ -9,6 +10,10 @@ export interface FriendNetworkItem {
   updated_at: string;
   friend_id: string;
   display_name: string;
+  original_display_name?: string | null;
+  friend_nickname_private?: string | null;
+  friend_nickname_shared?: string | null;
+  my_nickname_shared?: string | null;
   avatar_url: string | null;
   email: string | null;
   friend_code: string;
