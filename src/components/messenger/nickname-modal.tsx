@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 interface NicknameModalProps {
   open: boolean;
   friend: FriendNetworkItem;
-  currentUserId: string;
   isSaving?: boolean;
   onClose: () => void;
   onSave: (params: {
@@ -33,13 +32,11 @@ const MAX_NICKNAME_LENGTH = 40;
 export function NicknameModal({
   open,
   friend,
-  currentUserId,
   isSaving = false,
   onClose,
   onSave,
 }: NicknameModalProps) {
   const [mounted, setMounted] = useState(false);
-  const [target, setTarget] = useState<"friend" | "self">("friend");
   const [scope, setScope] = useState<NicknameScope>("one_side");
   const [nickname, setNickname] = useState("");
 
@@ -49,31 +46,24 @@ export function NicknameModal({
     setMounted(true);
   }, []);
 
-  // Tự động đồng bộ giá trị đang có khi mở modal hoặc chuyển tab đối tượng / phạm vi
+  // Tự động đồng bộ giá trị đang có khi mở modal hoặc đổi phạm vi 1 phía / 2 phía
   useEffect(() => {
     if (!open) return;
-    if (target === "friend") {
-      if (scope === "one_side") {
-        setNickname(friend.friend_nickname_private || "");
-      } else {
-        setNickname(friend.friend_nickname_shared || "");
-      }
+    if (scope === "one_side") {
+      setNickname(friend.friend_nickname_private || "");
     } else {
-      setNickname(friend.my_nickname_shared || "");
+      setNickname(friend.friend_nickname_shared || "");
     }
   }, [
     open,
-    target,
     scope,
     friend.friend_nickname_private,
     friend.friend_nickname_shared,
-    friend.my_nickname_shared,
   ]);
 
   // Reset mặc định khi mở mới
   useEffect(() => {
     if (open) {
-      setTarget("friend");
       if (friend.friend_nickname_private) {
         setScope("one_side");
       } else if (friend.friend_nickname_shared) {
@@ -86,15 +76,10 @@ export function NicknameModal({
 
   if (!mounted) return null;
 
-  const targetUserId = target === "friend" ? friend.friend_id : currentUserId;
-  const effectiveScope: NicknameScope = target === "self" ? "both_sides" : scope;
-
   const currentSavedForSelection =
-    target === "friend"
-      ? scope === "one_side"
-        ? friend.friend_nickname_private || ""
-        : friend.friend_nickname_shared || ""
-      : friend.my_nickname_shared || "";
+    scope === "one_side"
+      ? friend.friend_nickname_private || ""
+      : friend.friend_nickname_shared || "";
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -102,9 +87,9 @@ export function NicknameModal({
     try {
       await onSave({
         friendshipId: friend.friendship_id,
-        targetUserId,
+        targetUserId: friend.friend_id,
         nickname: nickname.trim(),
-        scope: effectiveScope,
+        scope,
       });
       onClose();
     } catch {}
@@ -115,9 +100,9 @@ export function NicknameModal({
     try {
       await onSave({
         friendshipId: friend.friendship_id,
-        targetUserId,
+        targetUserId: friend.friend_id,
         nickname: "",
-        scope: effectiveScope,
+        scope,
       });
       onClose();
     } catch {}
@@ -170,115 +155,73 @@ export function NicknameModal({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              {/* Chọn đối tượng đặt biệt danh */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-secondary/70 border border-border/60">
-                <button
-                  type="button"
-                  onClick={() => setTarget("friend")}
-                  className={cn(
-                    "py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer truncate",
-                    target === "friend"
-                      ? "bg-card text-foreground shadow-sm border border-border/70"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Cho {originalFriendName}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTarget("self");
-                    setScope("both_sides");
-                  }}
-                  className={cn(
-                    "py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer truncate",
-                    target === "self"
-                      ? "bg-card text-foreground shadow-sm border border-border/70"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Cho chính bạn
-                </button>
-              </div>
-
               {/* Chọn phạm vi áp dụng: 1 phía hoặc cả 2 phía */}
-              {target === "friend" ? (
-                <div className="space-y-2">
-                  <label className="text-[11.5px] font-bold text-foreground block">
-                    Phạm vi hiển thị biệt danh
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setScope("one_side")}
+              <div className="space-y-2">
+                <label className="text-[11.5px] font-bold text-foreground block">
+                  Phạm vi hiển thị biệt danh
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScope("one_side")}
+                    className={cn(
+                      "flex items-start gap-2.5 p-3 rounded-2xl border text-left transition-all cursor-pointer",
+                      scope === "one_side"
+                        ? "bg-primary/10 border-primary/50 ring-1 ring-primary/30"
+                        : "bg-secondary/40 border-border/70 hover:bg-secondary/70"
+                    )}
+                  >
+                    <div
                       className={cn(
-                        "flex items-start gap-2.5 p-3 rounded-2xl border text-left transition-all cursor-pointer",
+                        "w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5",
                         scope === "one_side"
-                          ? "bg-primary/10 border-primary/50 ring-1 ring-primary/30"
-                          : "bg-secondary/40 border-border/70 hover:bg-secondary/70"
+                          ? "bg-primary text-white"
+                          : "bg-secondary text-muted-foreground"
                       )}
                     >
-                      <div
-                        className={cn(
-                          "w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5",
-                          scope === "one_side"
-                            ? "bg-primary text-white"
-                            : "bg-secondary text-muted-foreground"
-                        )}
-                      >
-                        <User className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-foreground leading-tight">
-                          Chỉ 1 phía
-                        </p>
-                        <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">
-                          Chỉ mình bạn thấy, {originalFriendName} không thấy.
-                        </p>
-                      </div>
-                    </button>
+                      <User className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground leading-tight">
+                        Chỉ 1 phía
+                      </p>
+                      <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">
+                        Chỉ mình bạn thấy, {originalFriendName} không thấy.
+                      </p>
+                    </div>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setScope("both_sides")}
+                  <button
+                    type="button"
+                    onClick={() => setScope("both_sides")}
+                    className={cn(
+                      "flex items-start gap-2.5 p-3 rounded-2xl border text-left transition-all cursor-pointer",
+                      scope === "both_sides"
+                        ? "bg-primary/10 border-primary/50 ring-1 ring-primary/30"
+                        : "bg-secondary/40 border-border/70 hover:bg-secondary/70"
+                    )}
+                  >
+                    <div
                       className={cn(
-                        "flex items-start gap-2.5 p-3 rounded-2xl border text-left transition-all cursor-pointer",
+                        "w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5",
                         scope === "both_sides"
-                          ? "bg-primary/10 border-primary/50 ring-1 ring-primary/30"
-                          : "bg-secondary/40 border-border/70 hover:bg-secondary/70"
+                          ? "bg-primary text-white"
+                          : "bg-secondary text-muted-foreground"
                       )}
                     >
-                      <div
-                        className={cn(
-                          "w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5",
-                          scope === "both_sides"
-                            ? "bg-primary text-white"
-                            : "bg-secondary text-muted-foreground"
-                        )}
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-foreground leading-tight">
-                          Cả 2 phía
-                        </p>
-                        <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">
-                          Cả bạn và {originalFriendName} đều thấy biệt danh này.
-                        </p>
-                      </div>
-                    </button>
-                  </div>
+                      <Users className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground leading-tight">
+                        Cả 2 phía
+                      </p>
+                      <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">
+                        Cả bạn và {originalFriendName} đều thấy biệt danh này.
+                      </p>
+                    </div>
+                  </button>
                 </div>
-              ) : (
-                <div className="p-3 rounded-2xl bg-primary/10 border border-primary/25 flex items-start gap-2.5">
-                  <Users className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                  <p className="text-[11.5px] text-muted-foreground leading-relaxed">
-                    Biệt danh của bạn sẽ hiển thị cho{" "}
-                    <span className="font-bold text-foreground">{originalFriendName}</span> trong
-                    cuộc trò chuyện này (áp dụng cả 2 phía).
-                  </p>
-                </div>
-              )}
+              </div>
 
               {/* Ô nhập biệt danh */}
               <div className="space-y-1.5">
@@ -287,9 +230,7 @@ export function NicknameModal({
                     htmlFor="chat-nickname-input"
                     className="text-[11.5px] font-bold text-foreground"
                   >
-                    {target === "friend"
-                      ? `Biệt danh của ${originalFriendName}`
-                      : "Biệt danh của bạn"}
+                    Biệt danh của {originalFriendName}
                   </label>
                   <span className="text-[10.5px] text-muted-foreground font-medium">
                     {nickname.length}/{MAX_NICKNAME_LENGTH}
@@ -303,11 +244,7 @@ export function NicknameModal({
                     maxLength={MAX_NICKNAME_LENGTH}
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
-                    placeholder={
-                      target === "friend"
-                        ? `Nhập biệt danh cho ${originalFriendName}...`
-                        : "Nhập biệt danh của bạn..."
-                    }
+                    placeholder={`Nhập biệt danh cho ${originalFriendName}...`}
                     autoFocus
                     className="w-full px-3.5 py-2.5 pr-9 rounded-2xl bg-secondary/70 border border-border/80 text-[15px] sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/60 transition-all"
                   />
@@ -324,23 +261,22 @@ export function NicknameModal({
                 </div>
 
                 {/* Hiển thị thông tin biệt danh đang dùng hiện tại nếu có */}
-                {target === "friend" &&
-                  (friend.friend_nickname_private || friend.friend_nickname_shared) && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {friend.friend_nickname_private && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground">
-                          <User className="w-3 h-3 text-primary" />
-                          <span>1 phía: {friend.friend_nickname_private}</span>
-                        </span>
-                      )}
-                      {friend.friend_nickname_shared && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground">
-                          <Users className="w-3 h-3 text-primary" />
-                          <span>2 phía: {friend.friend_nickname_shared}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
+                {(friend.friend_nickname_private || friend.friend_nickname_shared) && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {friend.friend_nickname_private && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground">
+                        <User className="w-3 h-3 text-primary" />
+                        <span>1 phía: {friend.friend_nickname_private}</span>
+                      </span>
+                    )}
+                    {friend.friend_nickname_shared && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground">
+                        <Users className="w-3 h-3 text-primary" />
+                        <span>2 phía: {friend.friend_nickname_shared}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Thanh nút hành động */}

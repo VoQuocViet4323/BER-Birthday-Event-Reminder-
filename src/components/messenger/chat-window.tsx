@@ -1323,7 +1323,6 @@ export function ChatWindow({
       <NicknameModal
         open={showNicknameModal}
         friend={friend}
-        currentUserId={currentUserId}
         isSaving={isSettingNickname}
         onClose={() => setShowNicknameModal(false)}
         onSave={setChatNickname}
