@@ -676,7 +676,7 @@ export function ChatWindow({
         {/* Khu vực luồng tin nhắn */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 min-h-0 overflow-y-auto px-2.5 sm:px-5 py-4 space-y-2 overscroll-contain"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 sm:px-5 py-4 space-y-2 overscroll-contain"
         >
           {isLoading ? (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2">

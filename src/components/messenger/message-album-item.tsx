@@ -15,6 +15,7 @@ import { ChatMessage, FriendNetworkItem } from "@/types/messenger";
 import {
   formatMessageClock,
   getMessagePreviewText,
+  isSwipeReplyTriggered,
   MESSAGE_REACTIONS,
   summarizeReactions,
 } from "@/lib/messenger-utils";
@@ -36,6 +37,8 @@ interface MessageAlbumItemProps {
 }
 
 const MAX_VISIBLE_TILES = 6;
+const SWIPE_THRESHOLD = 50;
+const MAX_SWIPE_PX = 70;
 const LONG_PRESS_MS = 420;
 
 export function MessageAlbumItem({
@@ -52,9 +55,17 @@ export function MessageAlbumItem({
   onOpenAlbumLightbox,
   onJumpToMessage,
 }: MessageAlbumItemProps) {
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [isSwiping, setIsSwiping] = useState(false);
   const [showDesktopQuickReact, setShowDesktopQuickReact] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
 
+  const itemRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeLockedRef = useRef<"horizontal" | "vertical" | null>(null);
+  const swipeOffsetRef = useRef(0);
+  const isSwipingRef = useRef(false);
+  const swipeVibratedRef = useRef(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const longPressTriggeredRef = useRef(false);
   const heartBurstTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -75,9 +86,83 @@ export function MessageAlbumItem({
     };
   }, []);
 
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  // Gắn native touchmove { passive: false } để khóa cứng trục ngang khi vuốt trả lời Album (giống Messenger)
+  useEffect(() => {
+    const el = itemRef.current;
+    if (!el) return;
+
+    const handleNativeTouchMove = (e: TouchEvent) => {
+      if (!touchStartRef.current || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchStartRef.current.x;
+      const dy = t.clientY - touchStartRef.current.y;
+
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        cancelLongPress();
+      }
+
+      if (isOptimistic) return;
+
+      if (!swipeLockedRef.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        const isHorizontalIntent = Math.abs(dx) > Math.abs(dy) * 1.1;
+        const isValidDirection = isMine ? dx < 0 : dx > 0;
+        swipeLockedRef.current = isHorizontalIntent && isValidDirection ? "horizontal" : "vertical";
+      }
+
+      if (swipeLockedRef.current !== "horizontal") return;
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const validDirection = isMine ? dx < 0 : dx > 0;
+      if (!validDirection) {
+        swipeOffsetRef.current = 0;
+        isSwipingRef.current = false;
+        setSwipeOffset(0);
+        setIsSwiping(false);
+        return;
+      }
+
+      const rawDist = Math.abs(dx) * 0.85;
+      const dampedDist =
+        rawDist <= SWIPE_THRESHOLD
+          ? rawDist
+          : SWIPE_THRESHOLD + (rawDist - SWIPE_THRESHOLD) * 0.35;
+      const clamped = isMine
+        ? -Math.min(MAX_SWIPE_PX, dampedDist)
+        : Math.min(MAX_SWIPE_PX, dampedDist);
+
+      swipeOffsetRef.current = clamped;
+      isSwipingRef.current = true;
+      setIsSwiping(true);
+      setSwipeOffset(clamped);
+
+      if (isSwipeReplyTriggered(isMine, clamped, SWIPE_THRESHOLD) && !swipeVibratedRef.current) {
+        swipeVibratedRef.current = true;
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(12);
+        }
+      }
+    };
+
+    el.addEventListener("touchmove", handleNativeTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener("touchmove", handleNativeTouchMove);
+    };
+  }, [isMine, isOptimistic]);
+
   // Gom toàn bộ cảm xúc trên album (lưu trên tin dẫn đầu của album)
   const reactionSummary = summarizeReactions(leadMsg.reactions);
   const myReaction = leadMsg.reactions?.[currentUserId] || null;
+  const swipeProgress = Math.min(1, Math.abs(swipeOffset) / SWIPE_THRESHOLD);
 
   const gridColsClass =
     messages.length === 2 || messages.length === 4 ? "grid-cols-2" : "grid-cols-3";
@@ -90,10 +175,16 @@ export function MessageAlbumItem({
     onQuickReact(leadMsg.id, "❤️");
   };
 
-  const handleTouchStart = () => {
-    if (isOptimistic) return;
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (isOptimistic || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    swipeLockedRef.current = null;
+    swipeOffsetRef.current = 0;
+    isSwipingRef.current = false;
+    swipeVibratedRef.current = false;
     longPressTriggeredRef.current = false;
-    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    cancelLongPress();
     longPressTimerRef.current = setTimeout(() => {
       longPressTriggeredRef.current = true;
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -103,11 +194,19 @@ export function MessageAlbumItem({
     }, LONG_PRESS_MS);
   };
 
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
+  const handleTouchEnd = () => {
+    cancelLongPress();
+    const finalOffset = swipeOffsetRef.current;
+    const wasSwiping = isSwipingRef.current;
+    if (wasSwiping && !isOptimistic && isSwipeReplyTriggered(isMine, finalOffset, SWIPE_THRESHOLD)) {
+      onReply(leadMsg);
     }
+    swipeOffsetRef.current = 0;
+    isSwipingRef.current = false;
+    setSwipeOffset(0);
+    setIsSwiping(false);
+    touchStartRef.current = null;
+    swipeLockedRef.current = null;
   };
 
   const replyAuthorName = replyTarget
@@ -118,11 +217,11 @@ export function MessageAlbumItem({
 
   return (
     <div
+      ref={itemRef}
       data-message-id={leadMsg.id}
       onTouchStart={handleTouchStart}
-      onTouchMove={cancelLongPress}
-      onTouchEnd={cancelLongPress}
-      onTouchCancel={cancelLongPress}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
       onContextMenu={(e) => {
         if (isOptimistic) return;
         e.preventDefault();
@@ -130,11 +229,49 @@ export function MessageAlbumItem({
       }}
       onMouseLeave={() => setShowDesktopQuickReact(false)}
       className={cn(
-        "relative flex items-end gap-2 group select-none transition-colors duration-500 rounded-2xl px-1 py-0.5",
+        "relative flex items-end gap-2 group select-none touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
         isMine ? "justify-end" : "justify-start",
         isHighlighted && "bg-primary/15 ring-2 ring-primary/40"
       )}
     >
+      {/* Chỉ báo mũi tên Vuốt để Trả lời bên trái (album của đối phương vuốt sang phải) */}
+      {!isMine && Math.abs(swipeOffset) > 6 && (
+        <div
+          style={{
+            opacity: swipeProgress,
+            transform: `scale(${0.7 + swipeProgress * 0.3})`,
+          }}
+          className="absolute left-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center pointer-events-none"
+        >
+          <Reply className="w-4 h-4" />
+        </div>
+      )}
+
+      {/* Chỉ báo mũi tên Vuốt để Trả lời bên phải (album của mình vuốt sang trái) */}
+      {isMine && Math.abs(swipeOffset) > 6 && (
+        <div
+          style={{
+            opacity: swipeProgress,
+            transform: `scale(${0.7 + swipeProgress * 0.3})`,
+          }}
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center pointer-events-none"
+        >
+          <Reply className="w-4 h-4" />
+        </div>
+      )}
+
+      {/* Nội dung Album trượt thẳng trục ngang X theo tay khi vuốt */}
+      <div
+        style={{
+          transform: swipeOffset ? `translate3d(${swipeOffset}px, 0, 0)` : undefined,
+          transition: isSwiping ? "none" : "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
+          willChange: isSwiping ? "transform" : undefined,
+        }}
+        className={cn(
+          "flex items-end gap-2 max-w-full w-full",
+          isMine ? "justify-end" : "justify-start"
+        )}
+      >
       {/* Avatar đối phương bên trái */}
       {!isMine && (
         <div className="w-7 h-7 rounded-xl overflow-hidden bg-secondary shrink-0 mb-0.5 border border-border/60">
@@ -425,6 +562,7 @@ export function MessageAlbumItem({
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }

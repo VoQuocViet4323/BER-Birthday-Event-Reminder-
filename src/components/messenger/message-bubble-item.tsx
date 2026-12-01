@@ -58,9 +58,12 @@ export function MessageBubbleItem({
   const [showDesktopQuickReact, setShowDesktopQuickReact] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
 
+  const itemRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchMovedRef = useRef(false);
   const swipeLockedRef = useRef<"horizontal" | "vertical" | null>(null);
+  const swipeOffsetRef = useRef(0);
+  const isSwipingRef = useRef(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const longPressTriggeredRef = useRef(false);
   const swipeVibratedRef = useRef(false);
@@ -76,6 +79,84 @@ export function MessageBubbleItem({
       if (heartBurstTimerRef.current) clearTimeout(heartBurstTimerRef.current);
     };
   }, []);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  // Gắn native touchmove với { passive: false } để khóa cứng cuộn dọc khi vuốt ngang trả lời (giống Messenger)
+  useEffect(() => {
+    const el = itemRef.current;
+    if (!el) return;
+
+    const handleNativeTouchMove = (e: TouchEvent) => {
+      if (!touchStartRef.current || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchStartRef.current.x;
+      const dy = t.clientY - touchStartRef.current.y;
+
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        touchMovedRef.current = true;
+        clearLongPress();
+      }
+
+      // Tin đã thu hồi hoặc đang gửi không cho vuốt trả lời
+      if (msg.is_recalled || msg.optimistic) return;
+
+      // Xác định trục khóa ngay từ những pixel đầu tiên
+      if (!swipeLockedRef.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        const isHorizontalIntent = Math.abs(dx) > Math.abs(dy) * 1.1;
+        const isValidDirection = isMine ? dx < 0 : dx > 0;
+        swipeLockedRef.current = isHorizontalIntent && isValidDirection ? "horizontal" : "vertical";
+      }
+
+      if (swipeLockedRef.current !== "horizontal") return;
+
+      // KHÓA CỨNG cuộn dọc & cuộn chéo của trình duyệt để bong bóng chỉ chạy thẳng theo trục ngang X
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const validDirection = isMine ? dx < 0 : dx > 0;
+      if (!validDirection) {
+        swipeOffsetRef.current = 0;
+        isSwipingRef.current = false;
+        setSwipeOffset(0);
+        setIsSwiping(false);
+        return;
+      }
+
+      // Áp dụng lực cản nhẹ khi kéo gần tới MAX_SWIPE_PX cho cảm giác chắc tay chuẩn Messenger
+      const rawDist = Math.abs(dx) * 0.85;
+      const dampedDist =
+        rawDist <= SWIPE_THRESHOLD
+          ? rawDist
+          : SWIPE_THRESHOLD + (rawDist - SWIPE_THRESHOLD) * 0.35;
+      const clamped = isMine
+        ? -Math.min(MAX_SWIPE_PX, dampedDist)
+        : Math.min(MAX_SWIPE_PX, dampedDist);
+
+      swipeOffsetRef.current = clamped;
+      isSwipingRef.current = true;
+      setIsSwiping(true);
+      setSwipeOffset(clamped);
+
+      if (isSwipeReplyTriggered(isMine, clamped, SWIPE_THRESHOLD) && !swipeVibratedRef.current) {
+        swipeVibratedRef.current = true;
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(12);
+        }
+      }
+    };
+
+    el.addEventListener("touchmove", handleNativeTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener("touchmove", handleNativeTouchMove);
+    };
+  }, [isMine, msg.is_recalled, msg.optimistic]);
 
   const triggerDoubleHeart = () => {
     if (msg.optimistic || msg.is_recalled) return;
@@ -100,19 +181,14 @@ export function MessageBubbleItem({
     onQuickReact(msg.id, "❤️");
   };
 
-  const clearLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
   const handleTouchStart = (e: React.TouchEvent) => {
     if (msg.optimistic || e.touches.length !== 1) return;
     const t = e.touches[0];
     touchStartRef.current = { x: t.clientX, y: t.clientY };
     touchMovedRef.current = false;
     swipeLockedRef.current = null;
+    swipeOffsetRef.current = 0;
+    isSwipingRef.current = false;
     longPressTriggeredRef.current = false;
     swipeVibratedRef.current = false;
 
@@ -126,52 +202,12 @@ export function MessageBubbleItem({
     }, LONG_PRESS_MS);
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (!touchStartRef.current || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - touchStartRef.current.x;
-    const dy = t.clientY - touchStartRef.current.y;
-
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-      touchMovedRef.current = true;
-      clearLongPress();
-    }
-
-    // Tin đã thu hồi không cho vuốt trả lời
-    if (msg.is_recalled) return;
-
-    if (!swipeLockedRef.current && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
-      swipeLockedRef.current = Math.abs(dx) > Math.abs(dy) * 1.25 ? "horizontal" : "vertical";
-    }
-
-    if (swipeLockedRef.current !== "horizontal") return;
-
-    // Tin của mình: chỉ vuốt sang TRÁI (dx < 0). Tin của đối phương: chỉ vuốt sang PHẢI (dx > 0)
-    const validDirection = isMine ? dx < 0 : dx > 0;
-    if (!validDirection) {
-      setSwipeOffset(0);
-      setIsSwiping(false);
-      return;
-    }
-
-    const clamped = isMine
-      ? Math.max(-MAX_SWIPE_PX, dx * 0.85)
-      : Math.min(MAX_SWIPE_PX, dx * 0.85);
-
-    setIsSwiping(true);
-    setSwipeOffset(clamped);
-
-    if (isSwipeReplyTriggered(isMine, clamped, SWIPE_THRESHOLD) && !swipeVibratedRef.current) {
-      swipeVibratedRef.current = true;
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        navigator.vibrate(12);
-      }
-    }
-  };
-
   const handleTouchEnd = () => {
     clearLongPress();
-    if (isSwiping && !msg.is_recalled && isSwipeReplyTriggered(isMine, swipeOffset, SWIPE_THRESHOLD)) {
+    const finalOffset = swipeOffsetRef.current;
+    const wasSwiping = isSwipingRef.current;
+
+    if (wasSwiping && !msg.is_recalled && isSwipeReplyTriggered(isMine, finalOffset, SWIPE_THRESHOLD)) {
       onReply(msg);
     } else if (!touchMovedRef.current && !longPressTriggeredRef.current && !msg.is_recalled && !msg.optimistic) {
       // Nhận diện double-tap trên Mobile để thả tim ❤️
@@ -183,6 +219,8 @@ export function MessageBubbleItem({
         lastTapTimeRef.current = now;
       }
     }
+    swipeOffsetRef.current = 0;
+    isSwipingRef.current = false;
     setSwipeOffset(0);
     setIsSwiping(false);
     touchStartRef.current = null;
@@ -208,15 +246,15 @@ export function MessageBubbleItem({
 
   return (
     <div
+      ref={itemRef}
       data-message-id={msg.id}
       onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
       onContextMenu={handleContextMenu}
       onMouseLeave={() => setShowDesktopQuickReact(false)}
       className={cn(
-        "relative flex items-end gap-2 group select-none sm:select-text transition-colors duration-500 rounded-2xl px-1 py-0.5",
+        "relative flex items-end gap-2 group select-none sm:select-text touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
         isMine ? "justify-end" : "justify-start",
         isHighlighted && "bg-primary/15 ring-2 ring-primary/40"
       )}
@@ -247,11 +285,12 @@ export function MessageBubbleItem({
         </div>
       )}
 
-      {/* Nội dung trượt theo tay khi vuốt */}
+      {/* Nội dung trượt thẳng trục ngang X theo tay khi vuốt */}
       <div
         style={{
-          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
+          transform: swipeOffset ? `translate3d(${swipeOffset}px, 0, 0)` : undefined,
           transition: isSwiping ? "none" : "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
+          willChange: isSwiping ? "transform" : undefined,
         }}
         className={cn(
           "flex items-end gap-2 max-w-full w-full",
