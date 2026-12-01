@@ -71,6 +71,11 @@ export function MessageActionSheet({
   useEffect(() => {
     setStep("main");
     setSelectedAlbumIds([]);
+    if (message && typeof window !== "undefined") {
+      try {
+        window.getSelection?.()?.removeAllRanges();
+      } catch {}
+    }
   }, [message?.id, albumMessages]);
 
   if (!mounted) return null;
@@ -165,7 +170,8 @@ export function MessageActionSheet({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           onClick={onClose}
-          className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-3 sm:p-4"
+          onContextMenu={(e) => e.preventDefault()}
+          className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-3 sm:p-4 select-none [-webkit-user-select:none] [-webkit-touch-callout:none]"
         >
           <motion.div
             key="msg-action-panel"
@@ -174,7 +180,8 @@ export function MessageActionSheet({
             exit={{ opacity: 0, y: 24, scale: 0.96 }}
             transition={{ type: "spring", damping: 28, stiffness: 360 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm space-y-2.5 pb-1"
+            onContextMenu={(e) => e.preventDefault()}
+            className="w-full max-w-sm space-y-2.5 pb-1 select-none [-webkit-user-select:none] [-webkit-touch-callout:none]"
           >
             {/* 1. Thanh thả cảm xúc chuẩn Messenger (nổi phía trên menu) */}
             {!isRecalled && step === "main" && (
@@ -192,7 +199,7 @@ export function MessageActionSheet({
                         onClose();
                       }}
                       className={cn(
-                        "w-10 h-10 rounded-full flex items-center justify-center text-2xl transition-colors cursor-pointer touch-manipulation",
+                        "w-10 h-10 rounded-full flex items-center justify-center text-2xl transition-colors cursor-pointer touch-manipulation select-none [-webkit-user-select:none] [-webkit-touch-callout:none]",
                         selected
                           ? "bg-primary/20 ring-2 ring-primary/50"
                           : "hover:bg-secondary"

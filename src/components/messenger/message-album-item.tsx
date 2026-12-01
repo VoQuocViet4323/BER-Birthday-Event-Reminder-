@@ -187,6 +187,9 @@ export function MessageAlbumItem({
     cancelLongPress();
     longPressTimerRef.current = setTimeout(() => {
       longPressTriggeredRef.current = true;
+      try {
+        window.getSelection?.()?.removeAllRanges();
+      } catch {}
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
         navigator.vibrate(18);
       }
