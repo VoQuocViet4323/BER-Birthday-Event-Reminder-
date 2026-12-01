@@ -1009,6 +1009,136 @@ export function useConversation(
     },
   });
 
+  // 2b. Thu hồi NHIỀU ảnh/tin nhắn cùng lúc với MỌI NGƯỜI (dùng cho Album ảnh)
+  const recallMultipleForEveryoneMutation = useMutation({
+    mutationFn: async (msgs: ChatMessage[]) => {
+      if (!msgs.length) return [];
+      const storagePaths: string[] = [];
+      const recalledIds: string[] = [];
+
+      await Promise.all(
+        msgs.map(async (msg) => {
+          const { data, error } = await (supabase as any).rpc("recall_message_for_everyone", {
+            p_message_id: msg.id,
+          });
+          if (error) {
+            if (String(error.code) === "42883" || String(error.code) === "PGRST202") {
+              throw new Error(
+                "Vui lòng chạy migration 024 trên Supabase để dùng tính năng thu hồi với mọi người."
+              );
+            }
+            throw error;
+          }
+          if (data && data.success === false) {
+            throw new Error(data.message || "Không thể thu hồi tin nhắn.");
+          }
+          recalledIds.push(msg.id);
+          const oldUrl = data?.old_image_url || msg.image_url;
+          const storagePath =
+            msg.image_storage_path ||
+            (oldUrl?.includes("/storage/v1/object/public/chat-images/")
+              ? decodeURIComponent(
+                  oldUrl.split("/storage/v1/object/public/chat-images/")[1].split("?")[0]
+                )
+              : null);
+          if (storagePath) storagePaths.push(storagePath);
+        })
+      );
+
+      if (storagePaths.length > 0 && supabase?.storage) {
+        try {
+          await supabase.storage.from("chat-images").remove(storagePaths);
+        } catch {}
+      }
+
+      return recalledIds;
+    },
+    onSuccess: (recalledIds) => {
+      if (!recalledIds.length) return;
+      const idSet = new Set(recalledIds);
+      queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) =>
+        old.map((m) =>
+          idSet.has(m.id)
+            ? {
+                ...m,
+                is_recalled: true,
+                content: "",
+                image_url: null,
+                is_pinned: false,
+                reactions: {},
+              }
+            : m
+        )
+      );
+      queryClient.invalidateQueries({ queryKey: ["messenger-network", currentUserId] });
+      queryClient.invalidateQueries({ queryKey: mediaQueryKey });
+      toast({
+        title:
+          recalledIds.length > 1
+            ? `Đã thu hồi ${recalledIds.length} ảnh với mọi người`
+            : "Đã thu hồi tin nhắn với mọi người",
+        variant: "success",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: err?.message || "Thu hồi ảnh thất bại", variant: "error" });
+    },
+  });
+
+  // 3b. Xóa NHIỀU ảnh/tin nhắn cùng lúc CHỈ Ở PHÍA MÌNH (dùng cho Album ảnh)
+  const hideMultipleForMeMutation = useMutation({
+    mutationFn: async (messageIds: string[]) => {
+      if (!messageIds.length) return [];
+      await Promise.all(
+        messageIds.map(async (messageId) => {
+          const { data, error } = await (supabase as any).rpc("hide_message_for_me", {
+            p_message_id: messageId,
+          });
+          if (error) {
+            if (String(error.code) === "42883" || String(error.code) === "PGRST202") {
+              throw new Error(
+                "Vui lòng chạy migration 024 trên Supabase để dùng tính năng xóa ở phía bạn."
+              );
+            }
+            throw error;
+          }
+          if (data && data.success === false) {
+            throw new Error(data.message || "Không thể xóa tin nhắn ở phía bạn.");
+          }
+        })
+      );
+      return messageIds;
+    },
+    onSuccess: (hiddenIds) => {
+      if (!currentUserId || !hiddenIds.length) return;
+      const idSet = new Set(hiddenIds);
+      queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) =>
+        old.map((m) =>
+          idSet.has(m.id)
+            ? {
+                ...m,
+                hidden_for_user_ids: Array.from(
+                  new Set([...(m.hidden_for_user_ids || []), currentUserId])
+                ),
+              }
+            : m
+        )
+      );
+      queryClient.invalidateQueries({ queryKey: ["messenger-network", currentUserId] });
+      queryClient.invalidateQueries({ queryKey: mediaQueryKey });
+      toast({
+        title:
+          hiddenIds.length > 1
+            ? `Đã xóa ${hiddenIds.length} ảnh ở phía bạn`
+            : "Đã xóa tin nhắn ở phía bạn",
+        variant: "success",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: err?.message || "Không thể xóa ảnh ở phía bạn", variant: "error" });
+    },
+  });
+
   // 4. Thả / Đổi / Gỡ cảm xúc tin nhắn (Realtime 2 chiều)
   const toggleReactionMutation = useMutation({
     mutationFn: async (params: { messageId: string; emoji: string }) => {
@@ -1169,7 +1299,11 @@ export function useConversation(
       editMessageMutation.mutateAsync(params),
     isEditing: editMessageMutation.isPending,
     recallForEveryone: (msg: ChatMessage) => recallForEveryoneMutation.mutateAsync(msg),
+    recallMultipleForEveryone: (msgs: ChatMessage[]) =>
+      recallMultipleForEveryoneMutation.mutateAsync(msgs),
     hideForMe: (messageId: string) => hideForMeMutation.mutateAsync(messageId),
+    hideMultipleForMe: (messageIds: string[]) =>
+      hideMultipleForMeMutation.mutateAsync(messageIds),
     clearConversationForMe: () => clearConversationForMeMutation.mutateAsync(),
     isClearingConversation: clearConversationForMeMutation.isPending,
     toggleReaction: (params: { messageId: string; emoji: string }) =>

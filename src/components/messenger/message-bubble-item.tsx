@@ -254,7 +254,7 @@ export function MessageBubbleItem({
       onContextMenu={handleContextMenu}
       onMouseLeave={() => setShowDesktopQuickReact(false)}
       className={cn(
-        "relative flex items-end gap-2 group select-none sm:select-text touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
+        "relative flex items-end gap-2 group select-none sm:select-text [-webkit-touch-callout:none] touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
         isMine ? "justify-end" : "justify-start",
         isHighlighted && "bg-primary/15 ring-2 ring-primary/40"
       )}
@@ -453,10 +453,11 @@ export function MessageBubbleItem({
                   )}
                 </AnimatePresence>
 
-                {/* Ảnh đính kèm (click đơn mở Lightbox, double click thả tim ❤️) */}
+                {/* Ảnh đính kèm (click đơn mở Lightbox, double click thả tim ❤️, chặn menu ảnh mặc định iOS khi bấm giữ) */}
                 {msg.image_url && (
                   <button
                     type="button"
+                    onContextMenu={(e) => e.preventDefault()}
                     onClick={() => {
                       if (longPressTriggeredRef.current || !msg.image_url) return;
                       const url = msg.image_url;
@@ -472,7 +473,7 @@ export function MessageBubbleItem({
                       }
                     }}
                     className={cn(
-                      "block overflow-hidden rounded-xl cursor-pointer group/img relative",
+                      "block overflow-hidden rounded-xl cursor-pointer group/img relative select-none [-webkit-touch-callout:none]",
                       msg.content && "mb-2"
                     )}
                   >
@@ -480,7 +481,8 @@ export function MessageBubbleItem({
                       src={msg.image_url}
                       alt="Ảnh tin nhắn"
                       loading="lazy"
-                      className="max-h-64 sm:max-h-72 w-auto max-w-full rounded-xl object-cover group-hover/img:brightness-95 transition-all"
+                      draggable={false}
+                      className="max-h-64 sm:max-h-72 w-auto max-w-full rounded-xl object-cover group-hover/img:brightness-95 transition-all pointer-events-none select-none [-webkit-touch-callout:none] [-webkit-user-drag:none]"
                     />
                   </button>
                 )}

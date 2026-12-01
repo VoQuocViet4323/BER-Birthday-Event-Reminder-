@@ -229,7 +229,7 @@ export function MessageAlbumItem({
       }}
       onMouseLeave={() => setShowDesktopQuickReact(false)}
       className={cn(
-        "relative flex items-end gap-2 group select-none touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
+        "relative flex items-end gap-2 group select-none [-webkit-touch-callout:none] touch-pan-y transition-colors duration-500 rounded-2xl px-1 py-0.5",
         isMine ? "justify-end" : "justify-start",
         isHighlighted && "bg-primary/15 ring-2 ring-primary/40"
       )}
@@ -423,17 +423,19 @@ export function MessageAlbumItem({
                 <button
                   key={imgMsg.id}
                   type="button"
+                  onContextMenu={(e) => e.preventDefault()}
                   onClick={() => {
                     if (longPressTriggeredRef.current) return;
                     onOpenAlbumLightbox(allUrls, idx);
                   }}
-                  className="relative aspect-square rounded-xl overflow-hidden bg-secondary cursor-pointer group/tile focus:outline-none"
+                  className="relative aspect-square rounded-xl overflow-hidden bg-secondary cursor-pointer group/tile focus:outline-none select-none [-webkit-touch-callout:none]"
                 >
                   <img
                     src={imgMsg.image_url || ""}
                     alt={`Ảnh ${idx + 1}/${messages.length}`}
                     loading="lazy"
-                    className="w-full h-full object-cover group-hover/tile:scale-105 transition-transform duration-200"
+                    draggable={false}
+                    className="w-full h-full object-cover group-hover/tile:scale-105 transition-transform duration-200 pointer-events-none select-none [-webkit-touch-callout:none] [-webkit-user-drag:none]"
                   />
                   {isLastTileWithOverflow && (
                     <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex items-center justify-center">
