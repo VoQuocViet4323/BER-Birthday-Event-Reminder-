@@ -238,26 +238,53 @@ export function ChatWindow({
     }, 1600);
   };
 
+  const focusComposerSync = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    // BẮT BUỘC gọi focus() ĐỒNG BỘ ngay trong call stack của cử chỉ người dùng (touchend/click)
+    // thì iOS Safari / iPhone mới cho phép tự động bật bàn phím ảo lên ngay lập tức.
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+    try {
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    } catch { }
+  };
+
   const startReply = (msg: ChatMessage) => {
+    setShowEmojiPicker(false);
     setEditingMessage(null);
     setReplyingTo(msg);
-    setTimeout(() => textareaRef.current?.focus(), 60);
+    focusComposerSync();
+    // Dự phòng giữ focus sau khi thanh reply render xong trên PC/Android
+    requestAnimationFrame(() => {
+      if (document.activeElement !== textareaRef.current) {
+        focusComposerSync();
+      }
+    });
   };
 
   const startEdit = (msg: ChatMessage) => {
+    setShowEmojiPicker(false);
     setReplyingTo(null);
     clearPendingImage();
     setEditingMessage(msg);
-    setText(msg.content || "");
-    setTimeout(() => {
-      const el = textareaRef.current;
-      if (el) {
-        el.focus();
-        el.style.height = "auto";
-        el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-        el.setSelectionRange(el.value.length, el.value.length);
-      }
-    }, 60);
+      const nextContent = msg.content || "";
+      setText(nextContent);
+      focusComposerSync();
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (el) {
+          el.style.height = "auto";
+          el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+          try {
+            el.setSelectionRange(nextContent.length, nextContent.length);
+          } catch { }
+        }
+    });
   };
 
   const cancelEditOrReply = () => {
