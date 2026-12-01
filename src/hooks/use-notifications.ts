@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { useMessengerNetwork } from "@/hooks/use-messenger";
 import { useToast } from "@/components/ui/toast";
+
+const NOTIFICATION_PAGE_SIZE = 8;
 
 export interface AppNotification {
   id: string;
@@ -90,9 +92,16 @@ export function useNotifications() {
     };
   }, [queryClient]);
 
-  const { data: rawLogs = [], isLoading } = useQuery({
+  const {
+    data: infiniteData,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfiniteQuery({
     queryKey: ["header-notifications"],
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam = 0 }): Promise<{ items: any[]; nextOffset: number | undefined }> => {
       const isConfigured =
         process.env.NEXT_PUBLIC_SUPABASE_URL &&
         !process.env.NEXT_PUBLIC_SUPABASE_URL.includes("dummy-project");
@@ -102,62 +111,87 @@ export function useNotifications() {
           data: { session },
         } = await supabase.auth.getSession();
         if (session?.user) {
+          const from = pageParam;
+          const to = pageParam + NOTIFICATION_PAGE_SIZE - 1;
           const { data, error } = await (supabase as any)
             .from("notification_logs")
             .select("*, events(name, avatar_url, event_type)")
             .eq("user_id", session.user.id)
             .order("sent_at", { ascending: false })
-            .limit(20);
+            .range(from, to);
 
-          if (!error && data && data.length > 0) return data;
+          if (!error && Array.isArray(data)) {
+            if (data.length > 0 || pageParam > 0) {
+              return {
+                items: data,
+                nextOffset:
+                  data.length === NOTIFICATION_PAGE_SIZE
+                    ? pageParam + NOTIFICATION_PAGE_SIZE
+                    : undefined,
+              };
+            }
+          }
         }
       }
 
+      if (pageParam > 0) {
+        return { items: [], nextOffset: undefined };
+      }
+
       // Mock dữ liệu thực tế nếu offline hoặc chưa cấu hình Supabase
-      return [
-        {
-          id: "mock-1",
-          status: "sent",
-          channel: "email",
-          sent_at: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
-          events: {
-            name: "KSK cựu chiến binh",
-            avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=KSK",
+      return {
+        items: [
+          {
+            id: "mock-1",
+            status: "sent",
+            channel: "email",
+            sent_at: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
+            events: {
+              name: "KSK cựu chiến binh",
+              avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=KSK",
+            },
+            error: null,
           },
-          error: null,
-        },
-        {
-          id: "mock-2",
-          status: "sent",
-          channel: "email",
-          sent_at: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-          events: {
-            name: "Sinh nhật Trúc",
-            avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Truc",
+          {
+            id: "mock-2",
+            status: "sent",
+            channel: "email",
+            sent_at: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
+            events: {
+              name: "Sinh nhật Trúc",
+              avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Truc",
+            },
+            error: null,
           },
-          error: null,
-        },
-        {
-          id: "mock-3",
-          status: "failed",
-          channel: "email",
-          sent_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-          events: {
-            name: "Khuê nợ thơm gió",
-            avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Khue",
+          {
+            id: "mock-3",
+            status: "failed",
+            channel: "email",
+            sent_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
+            events: {
+              name: "Khuê nợ thơm gió",
+              avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Khue",
+            },
+            error: "Hộp thư người nhận tạm thời không phản hồi",
           },
-          error: "Hộp thư người nhận tạm thời không phản hồi",
-        },
-      ];
+        ],
+        nextOffset: undefined,
+      };
     },
+    getNextPageParam: (lastPage) => lastPage.nextOffset,
     refetchInterval: 30000, // Tự động làm mới mỗi 30s
   });
+
+  const rawLogs = useMemo(
+    () => (infiniteData?.pages || []).flatMap((page) => page.items || []),
+    [infiniteData]
+  );
 
   // Chuyển đổi dữ liệu notification_logs thành danh sách chuẩn và khử trùng lặp hiển thị
   const notifications: AppNotification[] = useMemo(() => {
     const cachedEvents: any[] = queryClient.getQueryData(["events"]) || [];
 
-    // Khử trùng lặp các thông báo cùng sự kiện trong cùng 1 ngày
+    // Khử trùng lặp các thông báo cùng sự kiện trong cùng 1 ngày địa phương
     const seenEventKeys = new Set<string>();
     const deduplicatedLogs: any[] = [];
 
@@ -166,8 +200,10 @@ export function useNotifications() {
         log.events ||
         cachedEvents.find((e: any) => e.id === log.event_id) ||
         null;
-      const eventName = eventInfo?.name || log.event_id || "Sự kiện";
-      const logDay = (log.sent_at || "").substring(0, 10);
+      const eventName = (eventInfo?.name || log.event_id || "Sự kiện").trim().toLowerCase();
+      const logDay = log.sent_at
+        ? new Date(log.sent_at).toLocaleDateString("vi-VN")
+        : "";
       const dedupKey = `${eventName}_${logDay}_${log.status}`;
 
       if (seenEventKeys.has(dedupKey)) {
@@ -355,6 +391,9 @@ export function useNotifications() {
     notifications,
     unreadCount,
     isLoading,
+    hasNextPage: Boolean(hasNextPage),
+    isFetchingNextPage,
+    fetchNextPage,
     shouldRing,
     markAsRead,
     markAllAsRead,

@@ -18,6 +18,10 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
   const {
     notifications,
     unreadCount,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
     shouldRing,
     markAsRead,
     markAllAsRead,
@@ -25,12 +29,15 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
 
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"all" | "unread">("all");
+  const [visibleLimit, setVisibleLimit] = useState(8);
   const [clearingIds, setClearingIds] = useState<Set<string>>(new Set());
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
   const [mounted, setMounted] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const loadMoreRef = useRef<HTMLLIElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -95,6 +102,48 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
     if (activeTab === "unread") return !n.isRead;
     return true;
   });
+
+  const visibleNotifications = filteredNotifications.slice(0, visibleLimit);
+  const hasMoreLocal = visibleLimit < filteredNotifications.length;
+  const canLoadMore = hasMoreLocal || hasNextPage;
+
+  // Reset số lượng hiển thị về 8 mỗi khi đóng bảng hoặc đổi tab để DOM luôn nhẹ mượt
+  useEffect(() => {
+    if (!isOpen) {
+      setVisibleLimit(8);
+    }
+  }, [isOpen, activeTab]);
+
+  // Infinite Scroll kiểu Facebook: cuộn gần chạm đáy mới nạp thêm batch 8 thông báo từ bộ nhớ / DB
+  useEffect(() => {
+    if (!isOpen || !canLoadMore) return;
+    const container = listRef.current;
+    const sentinel = loadMoreRef.current;
+    if (!container || !sentinel || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry?.isIntersecting) return;
+
+        if (hasMoreLocal) {
+          setVisibleLimit((prev) => prev + 8);
+        } else if (hasNextPage && !isFetchingNextPage) {
+          fetchNextPage().then(() => {
+            setVisibleLimit((prev) => prev + 8);
+          });
+        }
+      },
+      {
+        root: container,
+        rootMargin: "80px",
+        threshold: 0.1,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [isOpen, canLoadMore, hasMoreLocal, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
     <div ref={rootRef} className="relative inline-flex items-center">
@@ -225,9 +274,25 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
                 </button>
               </div>
 
-              {/* Danh sách thông báo - kéo dài tự động chiếm trọn chiều cao 68vh */}
-              <ul className="m-0 p-2.5 list-none flex-1 min-h-0 overflow-y-auto space-y-1 divide-y divide-border/30">
-                {filteredNotifications.length === 0 ? (
+              {/* Danh sách thông báo - Infinite Scroll cuộn tới đâu tải tới đó giống Facebook */}
+              <ul
+                ref={listRef}
+                className="m-0 p-2.5 list-none flex-1 min-h-0 overflow-y-auto space-y-1 divide-y divide-border/30 overscroll-contain"
+              >
+                {isLoading && visibleNotifications.length === 0 ? (
+                  <li className="space-y-2.5 p-1">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div key={i} className="flex items-start gap-3 p-2.5 rounded-2xl bg-secondary/40 animate-pulse">
+                        <div className="w-9 h-9 rounded-full bg-secondary shrink-0" />
+                        <div className="flex-1 space-y-2 py-0.5">
+                          <div className="h-3 w-3/4 rounded bg-secondary" />
+                          <div className="h-2.5 w-full rounded bg-secondary/80" />
+                          <div className="h-2 w-1/4 rounded bg-secondary/60" />
+                        </div>
+                      </div>
+                    ))}
+                  </li>
+                ) : visibleNotifications.length === 0 ? (
                   <li className="py-20 px-4 text-center flex flex-col items-center justify-center h-full">
                     <div className="w-12 h-12 rounded-2xl bg-secondary flex items-center justify-center mx-auto mb-3 text-muted-foreground">
                       <Inbox className="w-6 h-6 opacity-60" />
@@ -239,7 +304,8 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
                     </p>
                   </li>
                 ) : (
-                  filteredNotifications.map((n) => {
+                  <>
+                    {visibleNotifications.map((n) => {
                     const isRead = n.isRead || clearingIds.has(n.id);
 
                     return (
@@ -321,7 +387,48 @@ export function NotificationBellDropdown({ onCountChange }: NotificationBellDrop
                         </button>
                       </li>
                     );
-                  })
+                  })}
+
+                    {/* Điểm kích hoạt Infinite Scroll (tải thêm khi cuộn gần chạm đáy) */}
+                    {canLoadMore ? (
+                      <li ref={loadMoreRef} className="pt-2 pb-1">
+                        {isFetchingNextPage ? (
+                          <div className="space-y-2">
+                            {[1, 2].map((i) => (
+                              <div
+                                key={i}
+                                className="flex items-start gap-3 p-2.5 rounded-2xl bg-secondary/35 animate-pulse"
+                              >
+                                <div className="w-9 h-9 rounded-full bg-secondary shrink-0" />
+                                <div className="flex-1 space-y-2 py-0.5">
+                                  <div className="h-3 w-2/3 rounded bg-secondary" />
+                                  <div className="h-2.5 w-11/12 rounded bg-secondary/80" />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (hasMoreLocal) {
+                                setVisibleLimit((prev) => prev + 8);
+                              } else if (hasNextPage && !isFetchingNextPage) {
+                                fetchNextPage().then(() => setVisibleLimit((prev) => prev + 8));
+                              }
+                            }}
+                            className="w-full py-2 text-center text-[11px] font-semibold text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                          >
+                            Đang chuẩn bị tải thêm thông báo...
+                          </button>
+                        )}
+                      </li>
+                    ) : (
+                      <li className="py-3 text-center text-[10.5px] text-muted-foreground/70">
+                        Đã hiển thị tất cả thông báo
+                      </li>
+                    )}
+                  </>
                 )}
               </ul>
 
