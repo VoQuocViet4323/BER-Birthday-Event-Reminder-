@@ -563,3 +563,78 @@ export function validateAndMergePendingImages(
     oversizedCount,
   };
 }
+
+export type DisplayMessageGroup<T> =
+  | { type: "single"; key: string; message: T }
+  | { type: "album"; key: string; messages: T[] };
+
+/**
+ * Tự động gom các tin nhắn ảnh liên tiếp cùng người gửi (trong khoảng 30 giây, tối đa 10 ảnh)
+ * thành 1 khối Album gọn đẹp giống ứng dụng Messenger
+ */
+export function groupMessagesForDisplay<
+  T extends {
+    id: string;
+    sender_id: string;
+    content?: string | null;
+    image_url?: string | null;
+    is_recalled?: boolean;
+    reply_to_id?: string | null;
+    created_at: string;
+  }
+>(messages: T[], windowMs = 30_000): DisplayMessageGroup<T>[] {
+  const groups: DisplayMessageGroup<T>[] = [];
+  let i = 0;
+
+  while (i < messages.length) {
+    const first = messages[i];
+    const isImageEligible = Boolean(first.image_url && !first.is_recalled);
+
+    if (!isImageEligible) {
+      groups.push({ type: "single", key: first.id, message: first });
+      i += 1;
+      continue;
+    }
+
+    const batch: T[] = [first];
+    let prevTime = new Date(first.created_at).getTime();
+    let j = i + 1;
+
+    while (j < messages.length && batch.length < MAX_CHAT_IMAGES_PER_SEND) {
+      const next = messages[j];
+      const nextTime = new Date(next.created_at).getTime();
+      const sameSender = next.sender_id === first.sender_id;
+      const isPureImage =
+        Boolean(next.image_url) &&
+        !next.is_recalled &&
+        !(next.content || "").trim() &&
+        !next.reply_to_id;
+      const withinWindow =
+        !Number.isNaN(prevTime) &&
+        !Number.isNaN(nextTime) &&
+        Math.abs(nextTime - prevTime) <= windowMs;
+
+      if (sameSender && isPureImage && withinWindow) {
+        batch.push(next);
+        prevTime = nextTime;
+        j += 1;
+      } else {
+        break;
+      }
+    }
+
+    if (batch.length >= 2) {
+      groups.push({
+        type: "album",
+        key: `album-${batch[0].id}-${batch.length}`,
+        messages: batch,
+      });
+    } else {
+      groups.push({ type: "single", key: first.id, message: first });
+    }
+
+    i = j;
+  }
+
+  return groups;
+}

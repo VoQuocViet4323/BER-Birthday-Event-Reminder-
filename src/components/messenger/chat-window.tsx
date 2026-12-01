@@ -23,6 +23,7 @@ import {
   PinOff,
   Reply,
   Pencil,
+  ChevronLeft,
   ChevronRight,
   Plus,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import { ChatMessage, FriendNetworkItem } from "@/types/messenger";
 import { useConversation } from "@/hooks/use-messenger";
 import {
   getMessagePreviewText,
+  groupMessagesForDisplay,
   isUserOnline,
   MAX_CHAT_IMAGES_PER_SEND,
   MAX_PINNED_MESSAGES,
@@ -38,6 +40,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { MessageBubbleItem } from "./message-bubble-item";
+import { MessageAlbumItem } from "./message-album-item";
 import { MessageActionSheet } from "./message-action-sheet";
 
 const QUICK_EMOJIS = ["🎂", "🎉", "❤️", "🥰", "😂", "🙏", "👍", "🔥", "✨", "💐"];
@@ -91,7 +94,7 @@ export function ChatWindow({
   const [showPinnedModal, setShowPinnedModal] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [confirmUnfriend, setConfirmUnfriend] = useState(false);
-  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [lightboxState, setLightboxState] = useState<{ urls: string[]; index: number } | null>(null);
   const [mounted, setMounted] = useState(false);
 
   // State cho tương tác tin nhắn (Menu bấm giữ, Trả lời, Chỉnh sửa, Nhảy & Highlight)
@@ -113,6 +116,31 @@ export function ChatWindow({
     messages.forEach((m) => map.set(m.id, m));
     return map;
   }, [messages]);
+
+  // Tự động gom các ảnh gửi liên tiếp cùng 1 lượt (>= 2 ảnh) thành dạng Album giống Messenger
+  const displayGroups = useMemo(() => groupMessagesForDisplay(messages), [messages]);
+
+  // Hỗ trợ phím mũi tên trái/phải và Escape khi mở Album Lightbox trên PC
+  useEffect(() => {
+    if (!lightboxState) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxState(null);
+      } else if (e.key === "ArrowLeft" && lightboxState.urls.length > 1) {
+        setLightboxState((prev) =>
+          prev
+            ? { ...prev, index: (prev.index - 1 + prev.urls.length) % prev.urls.length }
+            : null
+        );
+      } else if (e.key === "ArrowRight" && lightboxState.urls.length > 1) {
+        setLightboxState((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.urls.length } : null
+        );
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [lightboxState]);
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     const el = scrollContainerRef.current;
@@ -714,19 +742,27 @@ export function ChatWindow({
                 </div>
               )}
 
-              {messages.map((msg, index) => {
-                const isMine = msg.sender_id === currentUserId;
-                const prevMsg = index > 0 ? messages[index - 1] : null;
-                const currentDay = new Date(msg.created_at).toLocaleDateString("vi-VN");
-                const prevDay = prevMsg
-                  ? new Date(prevMsg.created_at).toLocaleDateString("vi-VN")
+              {displayGroups.map((group, index) => {
+                const leadMsg = group.type === "album" ? group.messages[0] : group.message;
+                const prevGroup = index > 0 ? displayGroups[index - 1] : null;
+                const prevLead = prevGroup
+                  ? prevGroup.type === "album"
+                    ? prevGroup.messages[prevGroup.messages.length - 1]
+                    : prevGroup.message
+                  : null;
+
+                const currentDay = new Date(leadMsg.created_at).toLocaleDateString("vi-VN");
+                const prevDay = prevLead
+                  ? new Date(prevLead.created_at).toLocaleDateString("vi-VN")
                   : null;
                 const showDateDivider = currentDay !== prevDay;
-                const isLastMine = msg.id === lastMyMessageId;
-                const replyTarget = msg.reply_to_id ? messageById.get(msg.reply_to_id) || null : null;
+                const isMine = leadMsg.sender_id === currentUserId;
+                const replyTarget = leadMsg.reply_to_id
+                  ? messageById.get(leadMsg.reply_to_id) || null
+                  : null;
 
                 return (
-                  <div key={msg.id} className="space-y-2">
+                  <div key={group.key} className="space-y-2">
                     {showDateDivider && (
                       <div className="flex items-center justify-center my-3">
                         <span className="px-3 py-1 rounded-full bg-secondary/70 border border-border/50 text-[10px] font-semibold text-muted-foreground">
@@ -737,22 +773,43 @@ export function ChatWindow({
                       </div>
                     )}
 
-                    <MessageBubbleItem
-                      msg={msg}
-                      currentUserId={currentUserId}
-                      friend={friend}
-                      isMine={isMine}
-                      isLastMine={isLastMine}
-                      replyTarget={replyTarget}
-                      isHighlighted={highlightedMessageId === msg.id}
-                      onOpenMenu={(m) => setActiveActionMessage(m)}
-                      onReply={startReply}
-                      onQuickReact={(messageId, emoji) =>
-                        toggleReaction({ messageId, emoji })
-                      }
-                      onOpenImage={(url) => setLightboxImageUrl(url)}
-                      onJumpToMessage={jumpToMessage}
-                    />
+                    {group.type === "album" ? (
+                      <MessageAlbumItem
+                        messages={group.messages}
+                        currentUserId={currentUserId}
+                        friend={friend}
+                        isMine={isMine}
+                        isLastMine={group.messages.some((m) => m.id === lastMyMessageId)}
+                        replyTarget={replyTarget}
+                        highlightedMessageId={highlightedMessageId}
+                        onOpenMenu={(m) => setActiveActionMessage(m)}
+                        onReply={startReply}
+                        onQuickReact={(messageId, emoji) =>
+                          toggleReaction({ messageId, emoji })
+                        }
+                        onOpenAlbumLightbox={(urls, startIndex) =>
+                          setLightboxState({ urls, index: startIndex })
+                        }
+                        onJumpToMessage={jumpToMessage}
+                      />
+                    ) : (
+                      <MessageBubbleItem
+                        msg={group.message}
+                        currentUserId={currentUserId}
+                        friend={friend}
+                        isMine={isMine}
+                        isLastMine={group.message.id === lastMyMessageId}
+                        replyTarget={replyTarget}
+                        isHighlighted={highlightedMessageId === group.message.id}
+                        onOpenMenu={(m) => setActiveActionMessage(m)}
+                        onReply={startReply}
+                        onQuickReact={(messageId, emoji) =>
+                          toggleReaction({ messageId, emoji })
+                        }
+                        onOpenImage={(url) => setLightboxState({ urls: [url], index: 0 })}
+                        onJumpToMessage={jumpToMessage}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -1199,13 +1256,16 @@ export function ChatWindow({
                         </div>
                       ) : (
                         <div className="grid grid-cols-3 gap-2">
-                          {sharedImages.map((imgMsg) => (
+                          {sharedImages.map((imgMsg, imgIdx) => (
                             <button
                               key={imgMsg.id}
                               type="button"
                               onClick={() => {
                                 setShowMediaGallery(false);
-                                setLightboxImageUrl(imgMsg.image_url);
+                                const galleryUrls = sharedImages
+                                  .map((item) => item.image_url)
+                                  .filter((u): u is string => Boolean(u));
+                                setLightboxState({ urls: galleryUrls, index: imgIdx });
                               }}
                               className="aspect-square rounded-xl overflow-hidden bg-secondary border border-border/60 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                             >
@@ -1315,32 +1375,101 @@ export function ChatWindow({
             document.body
           )}
 
-        {/* Lightbox phóng to ảnh trong tin nhắn */}
+        {/* Lightbox phóng to ảnh & xem Album chuyển qua lại */}
         {mounted &&
           createPortal(
             <AnimatePresence>
-              {lightboxImageUrl && (
+              {lightboxState && lightboxState.urls[lightboxState.index] && (
                 <motion.div
                   key="chat-image-lightbox"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  onClick={() => setLightboxImageUrl(null)}
-                  className="fixed inset-0 z-[160] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4"
+                  onClick={() => setLightboxState(null)}
+                  className="fixed inset-0 z-[160] bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-4"
                 >
                   <div
-                    className="relative max-w-3xl max-h-[82vh] flex flex-col items-center gap-4"
+                    className="relative w-full max-w-3xl flex flex-col items-center gap-3.5"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <img
-                      src={lightboxImageUrl}
-                      alt="Xem ảnh lớn"
-                      className="max-w-full max-h-[75vh] rounded-2xl object-contain shadow-2xl border border-white/10"
-                    />
+                    {lightboxState.urls.length > 1 && (
+                      <div className="px-3 py-1 rounded-full bg-white/10 text-white text-xs font-bold backdrop-blur-md">
+                        {lightboxState.index + 1} / {lightboxState.urls.length}
+                      </div>
+                    )}
+
+                    <div className="relative w-full flex items-center justify-center">
+                      {lightboxState.urls.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxState((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    index:
+                                      (prev.index - 1 + prev.urls.length) % prev.urls.length,
+                                  }
+                                : null
+                            )
+                          }
+                          className="absolute left-0 sm:left-2 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur-md transition-all active:scale-90 cursor-pointer"
+                          aria-label="Ảnh trước"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                      )}
+
+                      <img
+                        src={lightboxState.urls[lightboxState.index]}
+                        alt={`Xem ảnh ${lightboxState.index + 1}`}
+                        className="max-w-full max-h-[68vh] rounded-2xl object-contain shadow-2xl border border-white/10 select-none"
+                      />
+
+                      {lightboxState.urls.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxState((prev) =>
+                              prev
+                                ? { ...prev, index: (prev.index + 1) % prev.urls.length }
+                                : null
+                            )
+                          }
+                          className="absolute right-0 sm:right-2 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur-md transition-all active:scale-90 cursor-pointer"
+                          aria-label="Ảnh tiếp theo"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {lightboxState.urls.length > 1 && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full px-2 py-1">
+                        {lightboxState.urls.map((u, idx) => (
+                          <button
+                            key={`${u}-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              setLightboxState((prev) => (prev ? { ...prev, index: idx } : null))
+                            }
+                            className={cn(
+                              "w-12 h-12 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer",
+                              idx === lightboxState.index
+                                ? "border-primary scale-105 shadow-md"
+                                : "border-transparent opacity-55 hover:opacity-90"
+                            )}
+                          >
+                            <img src={u} alt="" className="w-full h-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="flex items-center gap-2.5">
                       <a
-                        href={lightboxImageUrl}
-                        download={`messenger-image-${Date.now()}.webp`}
+                        href={lightboxState.urls[lightboxState.index]}
+                        download={`messenger-image-${lightboxState.index + 1}.webp`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 backdrop-blur-md transition-all"
@@ -1350,7 +1479,7 @@ export function ChatWindow({
                       </a>
                       <button
                         type="button"
-                        onClick={() => setLightboxImageUrl(null)}
+                        onClick={() => setLightboxState(null)}
                         className="px-5 py-2 rounded-xl bg-white text-slate-900 hover:bg-white/90 text-xs font-bold cursor-pointer transition-all"
                       >
                         Đóng

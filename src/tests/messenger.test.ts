@@ -21,6 +21,7 @@ import {
   formatReactionActivityPreview,
   hasUnreadReactionFromFriend,
   validateAndMergePendingImages,
+  groupMessagesForDisplay,
   MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_IMAGES_PER_SEND,
   MAX_PINNED_MESSAGES,
@@ -401,5 +402,25 @@ describe("Messenger & Fixed QR Friend System Test Suite", () => {
     expect(res2.acceptedNewFiles.length).toBe(3);
     expect(res2.totalCount).toBe(10);
     expect(res2.truncatedCount).toBe(2);
+  });
+
+  it("groupMessagesForDisplay tự động gom >= 2 ảnh liên tiếp thành 1 Album giống Messenger và giữ nguyên ảnh đơn / tin chữ", () => {
+    const base = new Date("2026-12-01T16:26:00Z").getTime();
+    const msgs = [
+      { id: "m1", sender_id: "u1", content: "Chào", image_url: null, created_at: new Date(base).toISOString() },
+      { id: "m2", sender_id: "u1", content: "", image_url: "https://img/1.webp", created_at: new Date(base + 1000).toISOString() },
+      { id: "m3", sender_id: "u1", content: "", image_url: "https://img/2.webp", created_at: new Date(base + 1500).toISOString() },
+      { id: "m4", sender_id: "u1", content: "", image_url: "https://img/3.webp", created_at: new Date(base + 2000).toISOString() },
+      { id: "m5", sender_id: "u2", content: "", image_url: "https://img/4.webp", created_at: new Date(base + 2500).toISOString() },
+    ];
+
+    const grouped = groupMessagesForDisplay(msgs);
+    expect(grouped.length).toBe(3);
+    expect(grouped[0].type).toBe("single");
+    expect(grouped[1].type).toBe("album");
+    if (grouped[1].type === "album") {
+      expect(grouped[1].messages.map((m) => m.id)).toEqual(["m2", "m3", "m4"]);
+    }
+    expect(grouped[2].type).toBe("single");
   });
 });
