@@ -7,6 +7,7 @@
  */
 
 export const MAX_CHAT_IMAGE_BYTES = 30 * 1024 * 1024; // 30MB
+export const MAX_CHAT_IMAGES_PER_SEND = 10;
 export const MAX_PINNED_MESSAGES = 5;
 export const MESSAGE_REACTIONS = ["❤️", "😆", "😮", "😢", "😠", "👍"] as const;
 const FRIEND_CODE_REGEX = /^BER-[A-Z0-9]{6,12}$/i;
@@ -515,4 +516,50 @@ export function hasUnreadReactionFromFriend(
   if (Number.isNaN(seenTs)) return true;
 
   return reactTs > seenTs;
+}
+
+/**
+ * Kiểm tra & ghép danh sách ảnh chọn gửi nhiều ảnh cùng lúc (tối đa 10 ảnh/lần)
+ */
+export function validateAndMergePendingImages(
+  existingFiles: File[],
+  incomingFiles: File[],
+  maxCount = MAX_CHAT_IMAGES_PER_SEND
+): {
+  acceptedNewFiles: File[];
+  totalCount: number;
+  truncatedCount: number;
+  invalidTypeCount: number;
+  oversizedCount: number;
+} {
+  let invalidTypeCount = 0;
+  let oversizedCount = 0;
+  const validIncoming: File[] = [];
+
+  for (const file of incomingFiles) {
+    const isImage =
+      file.type.startsWith("image/") ||
+      /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(file.name);
+    if (!isImage) {
+      invalidTypeCount += 1;
+      continue;
+    }
+    if (file.size > MAX_CHAT_IMAGE_BYTES) {
+      oversizedCount += 1;
+      continue;
+    }
+    validIncoming.push(file);
+  }
+
+  const remainingSlots = Math.max(0, maxCount - existingFiles.length);
+  const acceptedNewFiles = validIncoming.slice(0, remainingSlots);
+  const truncatedCount = Math.max(0, validIncoming.length - acceptedNewFiles.length);
+
+  return {
+    acceptedNewFiles,
+    totalCount: existingFiles.length + acceptedNewFiles.length,
+    truncatedCount,
+    invalidTypeCount,
+    oversizedCount,
+  };
 }

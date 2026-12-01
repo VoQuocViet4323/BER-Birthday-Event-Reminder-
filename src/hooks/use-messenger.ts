@@ -14,6 +14,7 @@ import {
   hasUnreadReactionFromFriend,
   isMessageHiddenForUser,
   isMessengerSchemaMissingError,
+  MAX_CHAT_IMAGES_PER_SEND,
   MAX_PINNED_MESSAGES,
   parseFriendQrPayload,
   uploadChatImageDetailed,
@@ -692,11 +693,12 @@ export function useConversation(
     });
   }, [currentUserId, isAcceptedFriend]);
 
-  // Gửi tin nhắn văn bản và/hoặc hình ảnh (có hỗ trợ reply_to_id) — LƯU VĨNH VIỄN TRÊN DB
+  // Gửi tin nhắn văn bản và/hoặc 1..10 hình ảnh cùng lúc (hỗ trợ reply_to_id) — LƯU VĨNH VIỄN TRÊN DB
   const sendMessageMutation = useMutation({
     mutationFn: async (params: {
       content?: string;
       imageFile?: File | null;
+      imageFiles?: File[];
       replyToId?: string | null;
     }) => {
       if (!currentUserId || !friendId) {
@@ -706,100 +708,154 @@ export function useConversation(
         throw new Error("Hai bạn cần chấp nhận kết bạn trước khi nhắn tin qua lại.");
       }
 
+      const filesToSend: File[] =
+        params.imageFiles && params.imageFiles.length > 0
+          ? params.imageFiles.slice(0, MAX_CHAT_IMAGES_PER_SEND)
+          : params.imageFile
+          ? [params.imageFile]
+          : [];
+
       const trimmedText = (params.content || "").trim();
-      if (!trimmedText && !params.imageFile) {
+      if (!trimmedText && filesToSend.length === 0) {
         throw new Error("Vui lòng nhập nội dung hoặc chọn ảnh để gửi.");
       }
 
-      const previewBlobUrl = params.imageFile ? URL.createObjectURL(params.imageFile) : null;
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      // Tạo danh sách các mục cần gửi (nếu có nhiều ảnh: ảnh đầu tiên mang kèm nội dung & replyToId)
+      const itemsToSend =
+        filesToSend.length > 0
+          ? filesToSend.map((file, idx) => ({
+              file,
+              content: idx === 0 ? trimmedText : "",
+              replyToId: idx === 0 ? params.replyToId || null : null,
+              previewUrl: URL.createObjectURL(file),
+              tempId: `temp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            }))
+          : [
+              {
+                file: null as File | null,
+                content: trimmedText,
+                replyToId: params.replyToId || null,
+                previewUrl: null as string | null,
+                tempId: `temp-${Date.now()}-0-${Math.random().toString(36).slice(2, 6)}`,
+              },
+            ];
 
-      const optimisticMsg: ChatMessage = {
-        id: tempId,
+      const baseNow = Date.now();
+      const optimisticMsgs: ChatMessage[] = itemsToSend.map((item, idx) => ({
+        id: item.tempId,
         sender_id: currentUserId,
         receiver_id: friendId,
-        content: trimmedText,
-        image_url: previewBlobUrl,
-        reply_to_id: params.replyToId || null,
+        content: item.content,
+        image_url: item.previewUrl,
+        reply_to_id: item.replyToId,
         is_read: false,
         read_at: null,
-        created_at: new Date().toISOString(),
+        created_at: new Date(baseNow + idx).toISOString(),
         optimistic: true,
-      };
+      }));
 
-      // Chèn ngay vào UI để phản hồi tức thì
-      queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) => [...old, optimisticMsg]);
+      // Chèn ngay toàn bộ vào UI để phản hồi tức thì
+      queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) => [
+        ...old,
+        ...optimisticMsgs,
+      ]);
+
+      const tempIds = new Set(itemsToSend.map((i) => i.tempId));
+      const savedMessages: ChatMessage[] = [];
 
       try {
-        let uploadedImage: Awaited<ReturnType<typeof uploadChatImageDetailed>> | null = null;
-        if (params.imageFile) {
-          uploadedImage = await uploadChatImageDetailed(
-            supabase,
-            currentUserId,
-            params.imageFile
+        // Upload ảnh theo lô 3 ảnh/lượt để tiết kiệm RAM trên Mobile và giữ đúng thứ tự
+        const uploadedUrls: (string | null)[] = new Array(itemsToSend.length).fill(null);
+        const BATCH_SIZE = 3;
+        for (let start = 0; start < itemsToSend.length; start += BATCH_SIZE) {
+          const slice = itemsToSend.slice(start, start + BATCH_SIZE);
+          const results = await Promise.all(
+            slice.map(async (item) => {
+              if (!item.file) return null;
+              const uploaded = await uploadChatImageDetailed(supabase, currentUserId, item.file);
+              return uploaded.url;
+            })
           );
+          results.forEach((url, offset) => {
+            uploadedUrls[start + offset] = url;
+          });
         }
 
-        const insertPayload: Record<string, any> = {
-          sender_id: currentUserId,
-          receiver_id: friendId,
-          content: trimmedText,
-          image_url: uploadedImage?.url || null,
-          ...(params.replyToId ? { reply_to_id: params.replyToId } : {}),
-        };
+        // Ghi lần lượt vào DB theo đúng thứ tự ảnh người dùng chọn
+        for (let idx = 0; idx < itemsToSend.length; idx++) {
+          const item = itemsToSend[idx];
+          const imageUrl = uploadedUrls[idx];
 
-        let { data, error } = await (supabase as any)
-          .from("messages")
-          .insert(insertPayload)
-          .select("*")
-          .single();
+          const insertPayload: Record<string, any> = {
+            sender_id: currentUserId,
+            receiver_id: friendId,
+            content: item.content,
+            image_url: imageUrl,
+            ...(item.replyToId ? { reply_to_id: item.replyToId } : {}),
+          };
 
-        // Fallback tương thích nếu DB chưa chạy migration 024 có cột reply_to_id
-        if (error && params.replyToId && (String(error.code) === "42703" || String(error.code) === "PGRST204")) {
-          const retry = await (supabase as any)
+          let { data, error } = await (supabase as any)
             .from("messages")
-            .insert({
-              sender_id: currentUserId,
-              receiver_id: friendId,
-              content: trimmedText,
-              image_url: uploadedImage?.url || null,
-            })
+            .insert(insertPayload)
             .select("*")
             .single();
-          data = retry.data;
-          error = retry.error;
-        }
 
-        if (error) {
-          if (String(error.code) === "42501") {
-            throw new Error("Không thể gửi tin nhắn vì hai tài khoản chưa kết bạn.");
+          // Fallback tương thích nếu DB chưa chạy migration 024 có cột reply_to_id
+          if (
+            error &&
+            item.replyToId &&
+            (String(error.code) === "42703" || String(error.code) === "PGRST204")
+          ) {
+            const retry = await (supabase as any)
+              .from("messages")
+              .insert({
+                sender_id: currentUserId,
+                receiver_id: friendId,
+                content: item.content,
+                image_url: imageUrl,
+              })
+              .select("*")
+              .single();
+            data = retry.data;
+            error = retry.error;
           }
-          throw error;
-        }
 
-        const savedMsg = data as ChatMessage;
-        queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) => {
-          const withoutTemp = old.filter((m) => m.id !== tempId);
-          if (withoutTemp.some((m) => m.id === savedMsg.id)) return withoutTemp;
-          return [...withoutTemp, savedMsg];
-        });
+          if (error) {
+            if (String(error.code) === "42501") {
+              throw new Error("Không thể gửi tin nhắn vì hai tài khoản chưa kết bạn.");
+            }
+            throw error;
+          }
+
+          const savedMsg = data as ChatMessage;
+          savedMessages.push(savedMsg);
+
+          // Thay thế từng tin nháp tương ứng bằng bản ghi thật từ DB
+          queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) => {
+            const withoutThisTemp = old.filter((m) => m.id !== item.tempId);
+            if (withoutThisTemp.some((m) => m.id === savedMsg.id)) return withoutThisTemp;
+            return [...withoutThisTemp, savedMsg];
+          });
+        }
 
         queryClient.invalidateQueries({
           queryKey: ["messenger-network", currentUserId],
         });
-        if (savedMsg.image_url) {
+        if (filesToSend.length > 0) {
           queryClient.invalidateQueries({ queryKey: mediaQueryKey });
         }
 
-        return savedMsg;
+        return savedMessages[savedMessages.length - 1];
       } catch (err) {
-        // Xóa tin nháp nếu ghi DB thất bại
+        // Xóa các tin nháp chưa gửi được nếu ghi DB thất bại
         queryClient.setQueryData<ChatMessage[]>(queryKey, (old = []) =>
-          old.filter((m) => m.id !== tempId)
+          old.filter((m) => !tempIds.has(m.id))
         );
         throw err;
       } finally {
-        if (previewBlobUrl) URL.revokeObjectURL(previewBlobUrl);
+        itemsToSend.forEach((item) => {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
       }
     },
     onError: (err: any) => {
@@ -1105,6 +1161,7 @@ export function useConversation(
     sendMessage: (params: {
       content?: string;
       imageFile?: File | null;
+      imageFiles?: File[];
       replyToId?: string | null;
     }) => sendMessageMutation.mutateAsync(params),
     isSending: sendMessageMutation.isPending,

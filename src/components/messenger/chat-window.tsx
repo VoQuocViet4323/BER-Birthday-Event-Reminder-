@@ -24,14 +24,16 @@ import {
   Reply,
   Pencil,
   ChevronRight,
+  Plus,
 } from "lucide-react";
 import { ChatMessage, FriendNetworkItem } from "@/types/messenger";
 import { useConversation } from "@/hooks/use-messenger";
 import {
   getMessagePreviewText,
   isUserOnline,
-  MAX_CHAT_IMAGE_BYTES,
+  MAX_CHAT_IMAGES_PER_SEND,
   MAX_PINNED_MESSAGES,
+  validateAndMergePendingImages,
 } from "@/lib/messenger-utils";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -79,8 +81,10 @@ export function ChatWindow({
 
   const { toast } = useToast();
   const [text, setText] = useState("");
-  const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
-  const [pendingImagePreview, setPendingImagePreview] = useState<string | null>(null);
+  const [pendingImages, setPendingImages] = useState<
+    { id: string; file: File; previewUrl: string }[]
+  >([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [showMediaGallery, setShowMediaGallery] = useState(false);
@@ -165,11 +169,14 @@ export function ChatWindow({
     return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
+  const pendingImagesRef = useRef(pendingImages);
+  pendingImagesRef.current = pendingImages;
+
   useEffect(() => {
     return () => {
-      if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
+      pendingImagesRef.current.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     };
-  }, [pendingImagePreview]);
+  }, []);
 
   const jumpToMessage = (messageId: string) => {
     const container = scrollContainerRef.current;
@@ -226,51 +233,99 @@ export function ChatWindow({
     setReplyingTo(null);
   };
 
-  const attachImageFile = (file: File) => {
-    const isImage =
-      file.type.startsWith("image/") ||
-      /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(file.name);
-    if (!isImage) {
-      toast({ title: "Vui lòng chọn tệp hình ảnh hợp lệ", variant: "error" });
-      return;
+  const attachImageFiles = (incoming: File[]) => {
+    if (!incoming.length) return;
+
+    const existingFiles = pendingImages.map((item) => item.file);
+    const {
+      acceptedNewFiles,
+      truncatedCount,
+      invalidTypeCount,
+      oversizedCount,
+    } = validateAndMergePendingImages(existingFiles, incoming, MAX_CHAT_IMAGES_PER_SEND);
+
+    if (invalidTypeCount > 0) {
+      toast({ title: "Một số tệp không phải hình ảnh đã được bỏ qua", variant: "warning" });
     }
-    if (file.size > MAX_CHAT_IMAGE_BYTES) {
-      toast({ title: "Ảnh vượt quá giới hạn 30MB", variant: "error" });
-      return;
+    if (oversizedCount > 0) {
+      toast({ title: "Một số ảnh vượt quá 30MB đã được bỏ qua", variant: "warning" });
+    }
+    if (truncatedCount > 0) {
+      toast({
+        title: `Chỉ có thể gửi tối đa ${MAX_CHAT_IMAGES_PER_SEND} ảnh mỗi lần`,
+        variant: "warning",
+      });
     }
 
+    if (acceptedNewFiles.length === 0) return;
+
     setEditingMessage(null);
-    if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
-    setPendingImageFile(file);
-    setPendingImagePreview(URL.createObjectURL(file));
+    const newEntries = acceptedNewFiles.map((file, idx) => ({
+      id: `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setPendingImages((prev) => [...prev, ...newEntries]);
+  };
+
+  const removePendingImage = (id: string) => {
+    setPendingImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
   };
 
   const clearPendingImage = () => {
-    if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
-    setPendingImageFile(null);
-    setPendingImagePreview(null);
+    setPendingImages((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return [];
+    });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) attachImageFile(file);
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) attachImageFiles(files);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
+    const pastedImages: File[] = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.type.startsWith("image/")) {
         const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          attachImageFile(file);
-          break;
-        }
+        if (file) pastedImages.push(file);
       }
     }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      attachImageFiles(pastedImages);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!isAccepted || editingMessage) return;
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+      if (!isDraggingOver) setIsDraggingOver(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    if (!isAccepted || editingMessage) return;
+    const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+    if (files.length > 0) attachImageFiles(files);
   };
 
   const handleSend = async () => {
@@ -295,10 +350,10 @@ export function ChatWindow({
       return;
     }
 
-    // Chế độ gửi tin nhắn mới (kèm tùy chọn reply_to_id & ảnh)
-    if ((!text.trim() && !pendingImageFile) || isSending) return;
+    // Chế độ gửi tin nhắn mới (kèm tùy chọn reply_to_id & tối đa 10 ảnh cùng lúc)
+    if ((!text.trim() && pendingImages.length === 0) || isSending) return;
     const contentToSend = text;
-    const imageToSend = pendingImageFile;
+    const imagesToSend = pendingImages.map((item) => item.file);
     const replyToId = replyingTo?.id || null;
 
     setText("");
@@ -312,7 +367,7 @@ export function ChatWindow({
     try {
       await sendMessage({
         content: contentToSend,
-        imageFile: imageToSend,
+        imageFiles: imagesToSend,
         replyToId,
       });
     } catch {}
@@ -347,7 +402,31 @@ export function ChatWindow({
   const latestPinned = pinnedMessages[0] || null;
 
   return (
-    <div className="flex flex-col h-full bg-background/40">
+    <div
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative flex flex-col h-full bg-background/40"
+    >
+      {/* Lớp phủ kéo-thả nhiều ảnh trên PC */}
+      <AnimatePresence>
+        {isDraggingOver && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-40 bg-background/85 backdrop-blur-sm border-2 border-dashed border-primary rounded-2xl flex flex-col items-center justify-center gap-2 pointer-events-none"
+          >
+            <div className="w-14 h-14 rounded-3xl gradient-brand text-white flex items-center justify-center shadow-soft">
+              <Images className="w-7 h-7" />
+            </div>
+            <p className="text-sm font-bold text-foreground">Thả ảnh vào đây để gửi ngay</p>
+            <p className="text-xs text-muted-foreground">
+              Hỗ trợ gửi cùng lúc tối đa {MAX_CHAT_IMAGES_PER_SEND} ảnh
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {/* Header Khung Chat */}
       <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-3 border-b border-border/70 bg-card/85 backdrop-blur-md shrink-0">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -764,33 +843,68 @@ export function ChatWindow({
               )}
             </AnimatePresence>
 
-            {/* Thanh xem trước ảnh nháp trước khi gửi */}
+            {/* Thanh xem trước nhiều ảnh nháp trước khi gửi (tối đa 10 ảnh, cuộn ngang mượt trên Mobile & PC) */}
             <AnimatePresence>
-              {pendingImagePreview && !editingMessage && (
+              {pendingImages.length > 0 && !editingMessage && (
                 <motion.div
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 6 }}
-                  className="flex items-center gap-2.5 px-2 pt-1"
+                  className="space-y-1.5 px-1 pt-0.5"
                 >
-                  <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-border shadow-xs shrink-0">
-                    <img
-                      src={pendingImagePreview}
-                      alt="Ảnh chuẩn bị gửi"
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="flex items-center justify-between text-[11px] px-1">
+                    <span className="font-bold text-foreground">
+                      Đã chọn{" "}
+                      <span className="text-primary">
+                        {pendingImages.length}/{MAX_CHAT_IMAGES_PER_SEND}
+                      </span>{" "}
+                      ảnh
+                    </span>
                     <button
                       type="button"
                       onClick={clearPendingImage}
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-500 transition-colors cursor-pointer"
-                      aria-label="Xóa ảnh đính kèm"
+                      className="text-muted-foreground hover:text-rose-500 font-semibold transition-colors cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      Xóa tất cả
                     </button>
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    <p className="font-semibold text-foreground">Ảnh sẵn sàng gửi</p>
-                    <p>Tự động nén sắc nét, bấm Gửi hoặc Enter</p>
+
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+                    {pendingImages.map((img, idx) => (
+                      <div
+                        key={img.id}
+                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-border shadow-xs shrink-0 group"
+                      >
+                        <img
+                          src={img.previewUrl}
+                          alt={`Ảnh ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute bottom-1 left-1 px-1.5 py-0.2 rounded-md bg-black/65 text-white text-[9px] font-bold">
+                          {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removePendingImage(img.id)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-rose-500 transition-colors cursor-pointer"
+                          aria-label={`Xóa ảnh ${idx + 1}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+
+                    {pendingImages.length < MAX_CHAT_IMAGES_PER_SEND && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-16 h-16 rounded-xl border-2 border-dashed border-border/80 hover:border-primary/70 hover:bg-primary/5 text-muted-foreground hover:text-primary flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all active:scale-95 cursor-pointer touch-manipulation"
+                        title="Thêm ảnh khác"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span className="text-[10px] font-bold">Thêm</span>
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               )}
@@ -829,18 +943,24 @@ export function ChatWindow({
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     onChange={handleFileChange}
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={isSending}
-                    className="w-10 h-10 rounded-2xl bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-primary flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer touch-manipulation"
-                    title="Gửi hình ảnh (hỗ trợ dán ảnh Ctrl+V)"
+                    disabled={isSending || pendingImages.length >= MAX_CHAT_IMAGES_PER_SEND}
+                    className="relative w-10 h-10 rounded-2xl bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-primary flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer touch-manipulation disabled:opacity-50"
+                    title={`Chọn nhiều ảnh (tối đa ${MAX_CHAT_IMAGES_PER_SEND} ảnh • hỗ trợ kéo-thả & dán Ctrl+V)`}
                     aria-label="Gửi hình ảnh"
                   >
                     <ImageIcon className="w-5 h-5" />
+                    {pendingImages.length > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full gradient-brand text-white text-[9px] font-extrabold flex items-center justify-center shadow-xs">
+                        {pendingImages.length}
+                      </span>
+                    )}
                   </button>
                 </>
               )}
@@ -886,7 +1006,7 @@ export function ChatWindow({
                 disabled={
                   editingMessage
                     ? isEditing || !text.trim()
-                    : isSending || (!text.trim() && !pendingImageFile)
+                    : isSending || (!text.trim() && pendingImages.length === 0)
                 }
                 className="w-10 h-10 rounded-2xl gradient-brand text-white flex items-center justify-center shrink-0 shadow-soft hover:shadow-soft-hover active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:scale-100 touch-manipulation"
                 title={editingMessage ? "Lưu chỉnh sửa" : "Gửi tin nhắn"}

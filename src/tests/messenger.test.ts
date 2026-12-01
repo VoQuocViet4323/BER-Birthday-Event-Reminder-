@@ -20,7 +20,9 @@ import {
   isSwipeReplyTriggered,
   formatReactionActivityPreview,
   hasUnreadReactionFromFriend,
+  validateAndMergePendingImages,
   MAX_CHAT_IMAGE_BYTES,
+  MAX_CHAT_IMAGES_PER_SEND,
   MAX_PINNED_MESSAGES,
   MESSAGE_REACTIONS,
 } from "../lib/messenger-utils";
@@ -372,5 +374,32 @@ describe("Messenger & Fixed QR Friend System Test Suite", () => {
     ).toBe(false);
     // Chính mình thả -> không bật badge cho chính mình
     expect(hasUnreadReactionFromFriend(item, "user-viet", {})).toBe(false);
+  });
+
+  it("validateAndMergePendingImages giới hạn tối đa 10 ảnh/lần và lọc file không hợp lệ hoặc quá 30MB", () => {
+    expect(MAX_CHAT_IMAGES_PER_SEND).toBe(10);
+
+    const makeImg = (i: number) => new File(["img"], `pic-${i}.jpg`, { type: "image/jpeg" });
+
+    // Case 1: Chọn 12 ảnh cùng lúc -> nhận 10 ảnh, cắt 2 ảnh thừa
+    const batch12 = Array.from({ length: 12 }, (_, i) => makeImg(i));
+    const res1 = validateAndMergePendingImages([], batch12);
+    expect(res1.acceptedNewFiles.length).toBe(10);
+    expect(res1.totalCount).toBe(10);
+    expect(res1.truncatedCount).toBe(2);
+
+    // Case 2: Đã có 7 ảnh, chọn thêm 5 ảnh + 1 file text + 1 ảnh >30MB -> chỉ nhận thêm 3 ảnh hợp lệ
+    const existing7 = Array.from({ length: 7 }, (_, i) => makeImg(i));
+    const badText = new File(["abc"], "note.txt", { type: "text/plain" });
+    const hugeImg = new File(["big"], "huge.png", { type: "image/png" });
+    Object.defineProperty(hugeImg, "size", { value: MAX_CHAT_IMAGE_BYTES + 10 });
+    const incomingMix = [badText, hugeImg, ...Array.from({ length: 5 }, (_, i) => makeImg(i + 10))];
+
+    const res2 = validateAndMergePendingImages(existing7, incomingMix);
+    expect(res2.invalidTypeCount).toBe(1);
+    expect(res2.oversizedCount).toBe(1);
+    expect(res2.acceptedNewFiles.length).toBe(3);
+    expect(res2.totalCount).toBe(10);
+    expect(res2.truncatedCount).toBe(2);
   });
 });
