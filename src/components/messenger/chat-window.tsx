@@ -492,7 +492,6 @@ export function ChatWindow({
       </AnimatePresence>
       {/* Header Khung Chat */}
       <div className="relative z-30 flex items-center justify-between gap-3 px-3 sm:px-5 py-3 border-b border-border/70 bg-card/90 backdrop-blur-md shrink-0">
-        <div className="relative z-30 flex items-center justify-between gap-3 px-3 sm:px-5 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] lg:pt-3 border-b border-border/70 bg-card/90 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {onBackMobile && (
               <motion.button

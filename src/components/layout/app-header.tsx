@@ -82,7 +82,7 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
   };
 
   return (
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/80 backdrop-blur-md">
         <div className="w-full flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
           {/* Logo & Brand Name */}
           <Link href="/dashboard" className="flex items-center gap-2.5 group">
