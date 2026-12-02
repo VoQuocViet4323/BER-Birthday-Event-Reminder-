@@ -572,6 +572,7 @@ export function MonthCalendarView({
   const trailingEmptyCount = (7 - ((startOffset + daysInMonth) % 7)) % 7;
 
   return (
+    <div className="space-y-4 sm:space-y-5">
       {/* Top Bar Minimalist (Apple / Linear Style): Tiêu đề tháng + Điều hướng + Tìm kiếm gọn trong 1 tầng */}
       <div className="space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -581,126 +582,48 @@ export function MonthCalendarView({
               Tháng {month + 1},{" "}
               <span className="font-normal text-muted-foreground">{year}</span>
             </h2>
-            <p className="text-xs text-muted-foreground">
-              Đang chọn: Ngày {selectedDate.getDate()} tháng {selectedDate.getMonth() + 1}
-              {selectedDayEvents.length > 0 ? ` • ${selectedDayEvents.length} sự kiện` : ""}
-              {selectedDayDiaries.length > 0
-                ? ` • ${selectedDayDiaries.length} bài nhật ký 📖`
-                : ""}
-            </p>
-          </div>
-        </div>
-        <div className="space-y-4 sm:space-y-5">
-          {/* Top Bar Minimalist (Apple / Linear Style): Tiêu đề tháng + Điều hướng + Tìm kiếm gọn trong 1 tầng */}
-          <div className="space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              {/* Trái: Tiêu đề tháng sắc nét + cụm điều hướng tinh giản */}
-              <div className="flex items-center justify-between sm:justify-start gap-3 sm:gap-5">
-                <h2 className="text-2xl sm:text-[26px] font-bold text-foreground tracking-tight leading-none">
-                  Tháng {month + 1},{" "}
-                  <span className="font-normal text-muted-foreground">{year}</span>
-                </h2>
 
-                {/* Cụm điều hướng tháng hợp nhất chuẩn Apple/Notion Calendar */}
-                <div className="inline-flex items-center p-1 rounded-2xl bg-secondary/55 border border-border/80 shadow-xs backdrop-blur-sm self-start sm:self-auto shrink-0">
-                  <button
-                    type="button"
-                    onClick={prevMonth}
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-card hover:shadow-xs active:scale-90 transition-all cursor-pointer touch-manipulation"
-                    title="Tháng trước"
-                    aria-label="Tháng trước"
-                  >
-                    <ChevronLeft className="w-4 h-4 stroke-[2.25]" />
-                  </button>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={goToToday}
-                      className={cn(
-                        "h-8 px-3 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap",
-                        month === today.getMonth() && year === today.getFullYear()
-                          ? "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground hover:bg-secondary/70"
-                          : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                      )}
-                      title="Quay về hôm nay"
-                    >
-                      Hôm nay
-                    </button>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={goToToday}
-                        className={cn(
-                          "h-8 px-3 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap",
-                          month === today.getMonth() && year === today.getFullYear()
-                            ? "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground hover:bg-secondary/70"
-                            : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                        )}
-                        title="Quay về hôm nay"
-                      >
-                        Hôm nay
-                      </button>
-
-                      <span className="w-px h-4 bg-border/70 mx-0.5 shrink-0" />
-                      <div className="inline-flex items-center rounded-lg border border-border/70 bg-card/80 overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={prevMonth}
-                          className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
-                          title="Tháng trước"
-                          aria-label="Tháng trước"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <span className="w-px h-4 bg-border/60" />
-                        <button
-                          type="button"
-                          onClick={nextMonth}
-                          className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
-                          title="Tháng sau"
-                          aria-label="Tháng sau"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="inline-flex items-center rounded-lg border border-border/70 bg-card/80 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={prevMonth}
-                      className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
-                      title="Tháng trước"
-                      aria-label="Tháng trước"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <span className="w-px h-4 bg-border/60" />
-                    <button
-                      type="button"
-                      onClick={nextMonth}
-                      className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
-                      title="Tháng sau"
-                      aria-label="Tháng sau"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={goToToday}
                 className={cn(
-                  "h-8 px-3.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap",
+                  "h-8 px-3 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap",
                   month === today.getMonth() && year === today.getFullYear()
-                    ? "text-foreground hover:bg-card hover:shadow-xs"
-                    : "text-primary bg-primary/10 hover:bg-primary/15"
-          {/* Phải: Thanh tìm kiếm gọn thanh lịch */ }
-                  < div className = "relative w-full lg:w-80 xl:w-96" >
-                  {/* Phải: Thanh tìm kiếm gọn thanh lịch */ }
-                  < div className = "relative w-full lg:w-80 xl:w-96" >
+                    ? "border-border/70 bg-card/80 text-muted-foreground hover:text-foreground hover:bg-secondary/70"
+                    : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                )}
+                title="Quay về hôm nay"
+              >
+                Hôm nay
+              </button>
+
+              <div className="inline-flex items-center rounded-lg border border-border/70 bg-card/80 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={prevMonth}
+                  className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
+                  title="Tháng trước"
+                  aria-label="Tháng trước"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="w-px h-4 bg-border/60" />
+                <button
+                  type="button"
+                  onClick={nextMonth}
+                  className="w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 active:scale-95 transition-colors cursor-pointer touch-manipulation"
+                  title="Tháng sau"
+                  aria-label="Tháng sau"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Phải: Thanh tìm kiếm gọn thanh lịch */}
+          <div className="relative w-full lg:w-80 xl:w-96">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/80" />
             <input
               id="calendar-search-input"
@@ -709,84 +632,20 @@ export function MonthCalendarView({
               placeholder="Tìm sự kiện, nhóm, hoặc nhật ký..."
               className="w-full h-9 pl-9 pr-8 rounded-xl bg-secondary/40 hover:bg-secondary/60 focus:bg-card border border-border/60 focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/15 text-xs font-medium text-foreground transition-all placeholder:text-muted-foreground/65"
             />
-            { searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
-                      title="Xóa tìm kiếm"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                title="Quay về hôm nay"
-              >
-                <span className="w-1.5 h-1.5 rounded-full gradient-brand shrink-0" />
-                <span>Hôm nay</span>
-              </button>
-
-              <span className="w-px h-4 bg-border/70 mx-0.5 shrink-0" />
-
+            {searchQuery && (
               <button
                 type="button"
-                onClick={nextMonth}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-card hover:shadow-xs active:scale-90 transition-all cursor-pointer touch-manipulation"
-                title="Tháng sau"
-                aria-label="Tháng sau"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                title="Xóa tìm kiếm"
               >
-                <ChevronRight className="w-4 h-4 stroke-[2.25]" />
+                <X className="w-3.5 h-3.5" />
               </button>
-            </div>
+            )}
           </div>
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
-              title="Xóa tìm kiếm"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Ô tìm kiếm thông minh: Sự kiện hoặc Nhật ký */}
-      <div className="bg-card rounded-3xl border border-border p-3.5 sm:p-4 shadow-card space-y-3">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input
-            id="calendar-search-input"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên sự kiện, phân loại nhóm, loại sự kiện, hoặc tiêu đề, thẻ tag, nội dung nhật ký..."
-            className="w-full pl-11 pr-10 py-2.5 sm:py-3 rounded-2xl bg-secondary/50 border border-border/80 focus:outline-none focus:ring-2 focus:ring-primary text-xs sm:text-sm font-medium transition-all placeholder:text-muted-foreground/70"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors cursor-pointer"
-              title="Xóa tìm kiếm"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
         </div>
 
-        {/* Khi có từ khóa tìm kiếm -> Hiển thị Panel kết quả lọc */}
         {/* Panel kết quả tìm kiếm (chỉ hiện khi đang gõ từ khóa) */}
-        <AnimatePresence>
-          {q && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden space-y-3 pt-2 border-t border-border/60"
-              className="overflow-hidden rounded-2xl bg-card border border-border/70 p-3.5 sm:p-4 shadow-sm space-y-3"
-            >
-              {/* Panel kết quả tìm kiếm (chỉ hiện khi đang gõ từ khóa) */}
               <AnimatePresence>
                 {q && (
                   <motion.div
@@ -982,587 +841,286 @@ export function MonthCalendarView({
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+      </div>
 
-          {/* Bố cục chính: Mobile/Tablet xếp dọc, PC (xl:) chia 2 cột Lịch bên trái + Chi tiết ngày bên phải */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 xl:gap-6 items-start">
-            {/* Cột trái: Lịch tháng + Chú giải màu sắc */}
-            <div className="xl:col-span-8 min-w-0 space-y-4">
-              {/* Calendar Grid */}
-              <div className="bg-card rounded-3xl border border-border p-2.5 sm:p-5 shadow-card overflow-hidden">
-                {/* Day Name Headers */}
-                <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 text-center">
-                  {/* Bố cục chính Minimalist: Mobile/Tablet xếp dọc, PC (xl:) chia 2 cột Lịch bên trái + Inspector Chi tiết ngày bên phải */}
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                    {/* Cột trái: Bảng Lịch tháng kẻ hairline tinh gọn kiểu Apple / Linear */}
-                    <div className="xl:col-span-8 min-w-0">
-                      <div className="bg-card rounded-2xl border border-border/70 shadow-xs overflow-hidden">
-                        {/* Header Thứ trong tuần */}
-                        <div className="grid grid-cols-7 border-b border-border/60 bg-secondary/20 text-center">
-                          {dayNames.map((name, i) => (
-                            <div
-                              key={name}
-                              className={cn(
-                                "py-1.5 sm:py-2 text-xs font-bold",
-                                i >= 5 ? "text-rose-500/80" : "text-muted-foreground"
-      {/* Bố cục chính Minimalist: Mobile/Tablet xếp dọc, PC (xl:) chia 2 cột Lịch bên trái + Inspector Chi tiết ngày bên phải */ }
-                                < div className = "grid grid-cols-1 xl:grid-cols-12 gap-5 items-start" >
-                                {/* Cột trái: Bảng Lịch tháng kẻ hairline tinh gọn kiểu Apple / Linear */ }
-                                < div className = "xl:col-span-8 min-w-0" >
-                                <div className="bg-card rounded-2xl border border-border/70 shadow-xs overflow-hidden">
-                                  {/* Header Thứ trong tuần */}
-                                  <div className="grid grid-cols-7 border-b border-border/60 bg-secondary/20 text-center">
-                                    {dayNames.map((name, i) => (
-                                      <div
-                                        key={name}
-                                        className={cn(
-                                          "py-2.5 text-[11px] font-semibold tracking-wide uppercase",
-                                          i >= 5 ? "text-rose-500/80" : "text-muted-foreground/80"
-                                        )}
-                                      >
-                                        {name}
-                                      </div>
-                                    ))}
-                                  </div>
+      {/* Bố cục chính Minimalist: Mobile/Tablet xếp dọc, PC (xl:) chia 2 cột Lịch bên trái + Inspector Chi tiết ngày bên phải */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Cột trái: Bảng Lịch tháng kẻ hairline tinh gọn kiểu Apple / Linear */}
+        <div className="xl:col-span-8 min-w-0">
+          <div className="bg-card rounded-2xl border border-border/70 shadow-xs overflow-hidden">
+            {/* Header Thứ trong tuần */}
+            <div className="grid grid-cols-7 border-b border-border/60 bg-secondary/20 text-center">
+              {dayNames.map((name, i) => (
+                <div
+                  key={name}
+                  className={cn(
+                    "py-2.5 text-[11px] font-semibold tracking-wide uppercase",
                     i >= 5 ? "text-rose-500/80" : "text-muted-foreground/80"
                   )}
                 >
-                                  {name}
-                                </div>
-                              ))}
-                        </div>
+                  {name}
+                </div>
+              ))}
+            </div>
 
-                        {/* Calendar Cells */}
-                        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-                          {/* Empty cells for start offset */}
-                          {/* Lưới ngày kẻ đường mảnh hairline (không còn 70 đường viền ô rời rạc rối mắt) */}
-                          <div className="grid grid-cols-7 gap-px bg-border/40">
-                            {/* Ô trống đầu tháng */}
-                            {Array.from({ length: startOffset }).map((_, idx) => (
-                              <div
-                                key={`empty-${idx}`}
-                                className="min-h-[66px] sm:min-h-[90px] rounded-xl sm:rounded-2xl bg-secondary/20 opacity-30 pointer-events-none"
-                                className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
+            {/* Lưới ngày kẻ đường mảnh hairline */}
+            <div className="grid grid-cols-7 gap-px bg-border/40">
+              {/* Ô trống đầu tháng */}
+              {Array.from({ length: startOffset }).map((_, idx) => (
+                <div
+                  key={`empty-${idx}`}
+                  className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
+                />
+              ))}
+
+              {/* Các ngày trong tháng */}
+              {Array.from({ length: daysInMonth }).map((_, idx) => {
+                const dayNumber = idx + 1;
+                const dayEvents = eventsByDay.get(dayNumber) || [];
+                const hasEvents = dayEvents.length > 0;
+                const currentCellDate = new Date(year, month, dayNumber);
+                const cellDateKey = normalizeDateKey(currentCellDate);
+                const cellDiaries = diariesByDay.get(cellDateKey) || [];
+                const hasDiary = cellDiaries.length > 0;
+
+                const isToday =
+                  today.getDate() === dayNumber &&
+                  today.getMonth() === month &&
+                  today.getFullYear() === year;
+
+                const isSelected =
+                  selectedDate.getDate() === dayNumber &&
+                  selectedDate.getMonth() === month &&
+                  selectedDate.getFullYear() === year;
+
+                const isSearchMatch = matchingDayNumbersInMonth.has(dayNumber);
+                const lunarInfo = lunarByDay.get(dayNumber);
+                const isLunarFirstDay = lunarInfo?.day === 1;
+                const isLunarFullMoon = lunarInfo?.day === 15;
+
+                return (
+                  <button
+                    key={dayNumber}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(new Date(year, month, dayNumber));
+                    }}
+                    className={cn(
+                      "w-full min-h-[68px] sm:min-h-[96px] p-1.5 sm:p-2.5 transition-colors text-center sm:text-left flex flex-col justify-between items-center sm:items-stretch relative cursor-pointer group overflow-hidden",
+                      isSelected
+                        ? "bg-primary/[0.08] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.65)] z-10"
+                        : isSearchMatch
+                          ? "bg-primary/[0.06] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.5)] z-10"
+                          : "bg-card hover:bg-secondary/35"
+                    )}
+                  >
+                    {/* Hàng đầu: Ngày Dương + Ngày Âm nhỏ gọn bên cạnh */}
+                    <div className="flex items-center justify-center sm:justify-between w-full gap-1">
+                      <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 min-w-0">
+                        <span
+                          className={cn(
+                            "text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 tabular-nums",
+                            isToday
+                              ? "bg-primary text-white font-bold shadow-xs"
+                              : isSelected
+                                ? "bg-foreground text-background font-bold"
+                                : isSearchMatch
+                                  ? "bg-primary/20 text-primary font-bold"
+                                  : hasEvents
+                                    ? "text-foreground font-semibold"
+                                    : "text-muted-foreground group-hover:text-foreground"
+                          )}
+                        >
+                          {dayNumber}
+                        </span>
+
+                        {lunarInfo && (
+                          <span
+                            title={`Âm lịch: ${lunarInfo.day}/${lunarInfo.month}${lunarInfo.isLeap ? " (nhuận)" : ""}/${lunarInfo.year}`}
+                            className={cn(
+                              "text-[9px] sm:text-[10px] leading-none tabular-nums tracking-tight whitespace-nowrap transition-colors",
+                              isLunarFirstDay
+                                ? "text-rose-400/90 font-semibold"
+                                : isLunarFullMoon
+                                  ? "text-amber-400/85 font-semibold"
+                                  : "text-muted-foreground/55 group-hover:text-muted-foreground/85 font-medium"
+                            )}
+                          >
+                            {lunarInfo.label}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Chỉ hiển thị badge chi tiết ở góc trên khi ở màn hình máy tính (sm:) */}
+                      <div className="hidden sm:flex items-center gap-1 shrink-0">
+                        {hasDiary && (
+                          <span
+                            className="text-[11px] font-bold text-primary flex items-center"
+                            title={`${cellDiaries.length} bài nhật ký`}
+                          >
+                            📖
+                            {cellDiaries.length > 1 && (
+                              <span className="text-[9px] font-extrabold text-foreground bg-primary/20 rounded-full px-1 ml-0.5">
+                                {cellDiaries.length}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        {hasEvents && (
+                          <span className="text-[10px] font-bold text-primary">
+                            {dayEvents.length}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Indicators & Event details */}
+                    <div className="w-full mt-auto flex flex-col items-center sm:items-stretch">
+                      {/* Mobile: Chấm tròn sự kiện và Icon nhật ký */}
+                      <div className="flex sm:hidden items-center justify-center gap-1 mt-1">
+                        {hasEvents && (
+                          <div className="flex items-center justify-center gap-0.5">
+                            {dayEvents.slice(0, 3).map((ev) => (
+                              <span
+                                key={ev.id}
+                                className={cn(
+                                  "w-1.5 h-1.5 rounded-full",
+                                  groupColors[ev.group_name] || "bg-primary"
+                                )}
                               />
                             ))}
-                            {/* Lưới ngày kẻ đường mảnh hairline */}
-                            <div className="grid grid-cols-7 gap-px bg-border/40">
-                              {/* Ô trống đầu tháng */}
-                              {Array.from({ length: startOffset }).map((_, idx) => (
-                                <div
-                                  key={`empty-${idx}`}
-                                  className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
-                                />
-                              ))}
+                          </div>
+                        )}
+                        {hasDiary && (
+                          <div
+                            className="flex items-center justify-center text-[10px] leading-none text-primary"
+                            title={`${cellDiaries.length} bài nhật ký`}
+                          >
+                            <span>📖</span>
+                            {cellDiaries.length > 1 && (
+                              <span className="text-[8px] font-bold text-primary ml-0.5">
+                                {cellDiaries.length}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
 
-                              {/* Days of current month - BỎ FIX CỨNG: BẤM VÀO ĐƯỢC MỌI NGÀY */}
-                              {/* Các ngày trong tháng */}
-                              {Array.from({ length: daysInMonth }).map((_, idx) => {
-                                const dayNumber = idx + 1;
-                                const dayEvents = eventsByDay.get(dayNumber) || [];
-                                const hasEvents = dayEvents.length > 0;
-                                const currentCellDate = new Date(year, month, dayNumber);
-                                const cellDateKey = normalizeDateKey(currentCellDate);
-                                const cellDiaries = diariesByDay.get(cellDateKey) || [];
-                                const hasDiary = cellDiaries.length > 0;
-                                {/* Các ngày trong tháng */ }
-                                {
-                                  Array.from({ length: daysInMonth }).map((_, idx) => {
-                                    const dayNumber = idx + 1;
-                                    const dayEvents = eventsByDay.get(dayNumber) || [];
-                                    const hasEvents = dayEvents.length > 0;
-                                    const currentCellDate = new Date(year, month, dayNumber);
-                                    const cellDateKey = normalizeDateKey(currentCellDate);
-                                    const cellDiaries = diariesByDay.get(cellDateKey) || [];
-                                    const hasDiary = cellDiaries.length > 0;
-
-                                    const isToday =
-                                      today.getDate() === dayNumber &&
-                                      today.getMonth() === month &&
-                                      today.getFullYear() === year;
-                                    const isToday =
-                                      today.getDate() === dayNumber &&
-                                      today.getMonth() === month &&
-                                      today.getFullYear() === year;
-
-                                    const isSelected =
-                                      selectedDate.getDate() === dayNumber &&
-                                      selectedDate.getMonth() === month &&
-                                      selectedDate.getFullYear() === year;
-                                    const isSelected =
-                                      selectedDate.getDate() === dayNumber &&
-                                      selectedDate.getMonth() === month &&
-                                      selectedDate.getFullYear() === year;
-
-                                    const isSearchMatch = matchingDayNumbersInMonth.has(dayNumber);
-                                    const lunarInfo = lunarByDay.get(dayNumber);
-                                    const isLunarFirstDay = lunarInfo?.day === 1;
-                                    const isLunarFullMoon = lunarInfo?.day === 15;
-                                    const isSearchMatch = matchingDayNumbersInMonth.has(dayNumber);
-                                    const lunarInfo = lunarByDay.get(dayNumber);
-                                    const isLunarFirstDay = lunarInfo?.day === 1;
-                                    const isLunarFullMoon = lunarInfo?.day === 15;
-
-                                    return (
-                                      <button
-                                        key={dayNumber}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedDate(new Date(year, month, dayNumber));
-                                        }}
-                                        className={cn(
-                                          "w-full min-h-[66px] sm:min-h-[90px] p-1.5 sm:p-2 rounded-xl sm:rounded-2xl border transition-all text-center sm:text-left flex flex-col justify-between items-center sm:items-stretch relative cursor-pointer group active:scale-95 overflow-hidden",
-                                          "w-full min-h-[68px] sm:min-h-[96px] p-1.5 sm:p-2.5 transition-colors text-center sm:text-left flex flex-col justify-between items-center sm:items-stretch relative cursor-pointer group overflow-hidden",
-                                          isSelected
-                                            ? "ring-2 ring-primary border-primary bg-primary/10 shadow-sm"
-                                            : isToday
-                                              ? "border-primary/80 bg-primary/5 ring-1 ring-primary/40"
-                                              : isSearchMatch
-                                                ? "ring-2 ring-primary border-primary bg-primary/10 shadow-sm"
-                                                : hasEvents
-                                                  ? "border-border/80 bg-card hover:border-primary/50 hover:bg-muted/40"
-                                                  : "border-border/40 bg-card/40 hover:border-border hover:bg-muted/20"
-                                                    ? "bg-primary/[0.08] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.65)] z-10"
-                                                    : isSearchMatch
-                                                      ? "bg-primary/[0.06] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.5)] z-10"
-                                                      : "bg-card hover:bg-secondary/35"
-                                        )}
-                                      >
-                                        {/* Day Number Header - Ngày Dương + Ngày Âm nhỏ gọn bên cạnh */}
-                                        < div className="flex items-center justify-center sm:justify-between w-full gap-1" >
-                                          {/* Hàng đầu: Ngày Dương + Ngày Âm nhỏ gọn bên cạnh */}
-                                          <div className="flex items-center justify-center sm:justify-between w-full gap-1">
-                                            <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 min-w-0">
-                                              <span
-                                                className={cn(
-                                                  "text-xs font-bold w-6 h-6 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all shrink-0",
-                                                  "text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 tabular-nums",
-                                                  isToday
-                                                    ? "gradient-brand text-white shadow-xs font-black ring-2 ring-primary/40 ring-offset-1 ring-offset-background"
-                                                      ? "bg-primary text-white font-bold shadow-xs"
-                                                      : isSelected
-                                                        ? "bg-primary text-white font-black shadow-xs ring-2 ring-primary/40 ring-offset-1 ring-offset-background"
-                                                          ? "bg-foreground text-background font-bold"
-                                                          : isSearchMatch
-                                                            ? "bg-primary text-white font-black shadow-xs"
-                                                              ? "bg-primary/20 text-primary font-bold"
-                                                              : hasEvents
-                                                                ? "text-foreground group-hover:text-primary font-bold"
-                                                                : "text-muted-foreground/80 group-hover:text-foreground"
-                                                                  ? "text-foreground font-semibold"
-                                                                  : "text-muted-foreground group-hover:text-foreground"
-                return (
-                                              <button
-                                                key={dayNumber}
-                                                type="button"
-                                                onClick={() => {
-                                                  setSelectedDate(new Date(year, month, dayNumber));
-                                                }}
-                                                className={cn(
-                                                  "w-full min-h-[68px] sm:min-h-[96px] p-1.5 sm:p-2.5 transition-colors text-center sm:text-left flex flex-col justify-between items-center sm:items-stretch relative cursor-pointer group overflow-hidden",
-                                                  isSelected
-                                                    ? "bg-primary/[0.08] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.65)] z-10"
-                                                    : isSearchMatch
-                                                      ? "bg-primary/[0.06] shadow-[inset_0_0_0_1.5px_hsl(var(--primary)/0.5)] z-10"
-                                                      : "bg-card hover:bg-secondary/35"
-                                                )}
-                                              >
-                                                {/* Hàng đầu: Ngày Dương + Ngày Âm nhỏ gọn bên cạnh */}
-                                                <div className="flex items-center justify-center sm:justify-between w-full gap-1">
-                                                  <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 min-w-0">
-                                                    <span
-                                                      className={cn(
-                                                        "text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 tabular-nums",
-                                                        isToday
-                                                          ? "bg-primary text-white font-bold shadow-xs"
-                                                          : isSelected
-                                                            ? "bg-foreground text-background font-bold"
-                                                            : isSearchMatch
-                                                              ? "bg-primary/20 text-primary font-bold"
-                                                              : hasEvents
-                                                                ? "text-foreground font-semibold"
-                                                                : "text-muted-foreground group-hover:text-foreground"
-                                                      )}
-                                                    >
-                                                      {dayNumber}
-                                                    </span>
-                        >
-                                                    {dayNumber}
-                                                  </span>
-
-                                                  {lunarInfo && (
-                                                    <span
-                                                      title={`Âm lịch: ${lunarInfo.day}/${lunarInfo.month}${lunarInfo.isLeap ? " (nhuận)" : ""}/${lunarInfo.year}`}
-                                                      className={cn(
-                                                        "text-[9px] sm:text-[10px] leading-none tabular-nums tracking-tight whitespace-nowrap transition-colors",
-                                                        isLunarFirstDay
-                                                          ? "text-rose-400/90 font-semibold"
-                                                          : isLunarFullMoon
-                                                            ? "text-amber-400/85 font-semibold"
-                                                            : "text-muted-foreground/55 group-hover:text-muted-foreground/85 font-medium"
-                                                      )}
-                                                    >
-                                                      {lunarInfo.label}
-                                                    </span>
-                                                  )}
-                                                </div>
-
-                                                {/* Chỉ hiển thị badge chi tiết ở góc trên khi ở màn hình máy tính (sm:) */}
-                                                <div className="hidden sm:flex items-center gap-1 shrink-0">
-                                                  {/* Biểu tượng nhật ký */}
-                                                  {hasDiary && (
-                                                    <span
-                                                      className="text-[11px] font-bold text-primary flex items-center"
-                                                      title={`${cellDiaries.length} bài nhật ký`}
-                                                    >
-                                                      📖
-                                                      {cellDiaries.length > 1 && (
-                                                        <span className="text-[9px] font-extrabold text-foreground bg-primary/20 rounded-full px-1 ml-0.5">
-                                                          {cellDiaries.length}
-                                                        </span>
-                                                      )}
-                                                    </span>
-                                                  )}
-
-                                                  {/* Số lượng sự kiện */}
-                                                  {hasEvents && (
-                                                    <span className="text-[10px] font-bold text-primary">
-                                                      {dayEvents.length}
-                                                    </span>
-                                                  )}
-                                                </div>
-                                            </div>
-
-                                            {/* Indicators & Event details */}
-                                            <div className="w-full mt-auto flex flex-col items-center sm:items-stretch">
-                                              {/* Mobile: Chấm tròn sự kiện và Icon nhật ký căn giữa chuẩn xác bên dưới */}
-                                              <div className="flex sm:hidden flex-col items-center justify-center w-full gap-1 pb-0.5">
-                                                {/* Chấm tròn sự kiện */}
-                                                {hasEvents && (
-                                                  <div className="flex items-center justify-center gap-1.5 w-full">
-                                                    {dayEvents.slice(0, 3).map((ev) => (
-                                                      <span
-                                                        key={ev.id}
-                                                        className={cn(
-                                                          "w-1.5 h-1.5 rounded-full shadow-xs shrink-0 transition-transform group-hover:scale-125",
-                                                          groupColors[ev.group_name] || "bg-primary"
-                                                        )}
-                                                      />
-                                                    ))}
-                                                    {dayEvents.length > 3 && (
-                                                      <span className="text-[8px] font-extrabold text-muted-foreground leading-none">
-                                                        +{dayEvents.length - 3}
-                                                      </span>
-                                                    )}
-                                                  </div>
-                                                )}
-
-                                                {/* Icon nhật ký trên mobile */}
-                                                {hasDiary && (
-                                                  <div
-                                                    className="flex items-center justify-center text-[10px] leading-none text-primary"
-                                                    title={`${cellDiaries.length} bài nhật ký`}
-                                                  >
-                                                    <span>📖</span>
-                                                    {cellDiaries.length > 1 && (
-                                                      <span className="text-[8px] font-bold text-primary ml-0.5">
-                                                        {cellDiaries.length}
-                                                      </span>
-                                                    )}
-                                                  </div>
-                                                )}
-                                              </div>
-
-                                              {/* Desktop: Danh sách nhãn sự kiện */}
-                                              <div className="hidden sm:block space-y-0.5 w-full">
-                                                {/* Desktop: Danh sách nhãn sự kiện tinh gọn */}
-                                                <div className="hidden sm:block space-y-1 w-full">
-                                                  {dayEvents.slice(0, 2).map((ev) => (
-                                                    <div
-                                                      key={ev.id}
-                                                      onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setSelectedDate(new Date(year, month, dayNumber));
-                                                        setViewingEvent(ev);
-                                                      }}
-                                                      className="truncate text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-secondary/80 text-foreground flex items-center gap-1 hover:bg-secondary cursor-pointer"
-                                                      className="truncate text-[10.5px] font-medium px-1.5 py-0.5 rounded-md bg-secondary/65 hover:bg-secondary text-foreground flex items-center gap-1.5 cursor-pointer transition-colors"
-                                                    >
-                                                      <span
-                                                        className={cn(
-                                                          "w-1.5 h-1.5 rounded-full shrink-0",
-                                                          groupColors[ev.group_name] || "bg-primary"
-                                                        )}
-                                                      />
-                                                      <span className="truncate">{ev.name}</span>
-                                                    </div>
-                                                  ))}
-                                                  {dayEvents.length > 2 && (
-                                                    <div className="text-[9px] font-bold text-muted-foreground px-1">
-                                                      +{dayEvents.length - 2} sự kiện khác
-                                                      <div className="text-[10px] font-semibold text-muted-foreground/80 px-1">
-                                                        +{dayEvents.length - 2} khác
-                                                      </div>
-                                                      {/* Desktop: Danh sách nhãn sự kiện tinh gọn */}
-                                                      <div className="hidden sm:block space-y-1 w-full">
-                                                        {dayEvents.slice(0, 2).map((ev) => (
-                                                          <div
-                                                            key={ev.id}
-                                                            onClick={(e) => {
-                                                              e.stopPropagation();
-                                                              setSelectedDate(new Date(year, month, dayNumber));
-                                                              setViewingEvent(ev);
-                                                            }}
-                                                            className="truncate text-[10.5px] font-medium px-1.5 py-0.5 rounded-md bg-secondary/65 hover:bg-secondary text-foreground flex items-center gap-1.5 cursor-pointer transition-colors"
-                                                          >
-                                                            <span
-                                                              className={cn(
-                                                                "w-1.5 h-1.5 rounded-full shrink-0",
-                                                                groupColors[ev.group_name] || "bg-primary"
-                                                              )}
-                                                            />
-                                                            <span className="truncate">{ev.name}</span>
-                                                          </div>
-                                                        ))}
-                                                        {dayEvents.length > 2 && (
-                                                          <div className="text-[10px] font-semibold text-muted-foreground/80 px-1">
-                                                            +{dayEvents.length - 2} khác
-                                                          </div>
-                                                        )}
-                                                      </div>
-                                                    </div>
+                      {/* Desktop: Danh sách nhãn sự kiện tinh gọn */}
+                      <div className="hidden sm:block space-y-1 w-full">
+                        {dayEvents.slice(0, 2).map((ev) => (
+                          <div
+                            key={ev.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedDate(new Date(year, month, dayNumber));
+                              setViewingEvent(ev);
+                            }}
+                            className="truncate text-[10.5px] font-medium px-1.5 py-0.5 rounded-md bg-secondary/65 hover:bg-secondary text-foreground flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <span
+                              className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                groupColors[ev.group_name] || "bg-primary"
+                              )}
+                            />
+                            <span className="truncate">{ev.name}</span>
+                          </div>
+                        ))}
+                        {dayEvents.length > 2 && (
+                          <div className="text-[10px] font-semibold text-muted-foreground/80 px-1">
+                            +{dayEvents.length - 2} khác
+                          </div>
+                        )}
+                      </div>
                     </div>
-                                              </button>
-                                              );
-                                            </button>
-                                            );
+                  </button>
+                );
               })}
 
-                                            {/* Ô trống cuối tháng để khung lưới luôn vuông vức */}
-                                            {Array.from({ length: trailingEmptyCount }).map((_, idx) => (
-                                              <div
-                                                key={`trailing-empty-${idx}`}
-                                                className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
-                                              />
-                                            ))}
-                                          </div>
-                                        </div>
-                                        {/* Ô trống cuối tháng để khung lưới luôn vuông vức */}
-                                        {Array.from({ length: trailingEmptyCount }).map((_, idx) => (
-                                          <div
-                                            key={`trailing-empty-${idx}`}
-                                            className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
-                                          />
-                                        ))}
-                                      </div>
+              {/* Ô trống cuối tháng để khung lưới luôn vuông vức */}
+              {Array.from({ length: trailingEmptyCount }).map((_, idx) => (
+                <div
+                  key={`trailing-empty-${idx}`}
+                  className="min-h-[68px] sm:min-h-[96px] bg-card/55 pointer-events-none"
+                />
+              ))}
+            </div>
 
-                                  {/* Legend Bảng chú giải màu sắc */ }
-                                    <div className="flex items-center justify-center gap-4 flex-wrap text-xs text-muted-foreground">
-                                      <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Gia đình
-                                      </span>
-                                      <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Bạn bè
-                                      </span>
-                                      <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" /> Đồng nghiệp
-                                      </span>
-                                      <span className="flex items-center gap-1.5">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Khác
-                                      </span>
-                                      <span className="flex items-center gap-1.5">
-                                        <span>📖</span> Có nhật ký
-                                      </span>
-                                      {/* Chân bảng lịch: Chú giải màu sắc tinh gọn tích hợp */}
-                                      <div className="flex items-center justify-center sm:justify-between gap-3 flex-wrap px-4 py-2.5 border-t border-border/60 bg-secondary/15 text-[11px] text-muted-foreground">
-                                        <div className="flex items-center gap-3.5 flex-wrap justify-center">
-                                          <span className="flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-rose-500" /> Gia đình
-                                          </span>
-                                          <span className="flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-amber-500" /> Bạn bè
-                                          </span>
-                                          <span className="flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-indigo-500" /> Đồng nghiệp
-                                          </span>
-                                          <span className="flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Khác
-                                          </span>
-                                        </div>
-                                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground/80">
-                                          <span>📖</span> Có nhật ký
-                                        </span>
-                                      </div>
-                                    </div>
-                                </div>
-                            {/* Chân bảng lịch: Chú giải màu sắc tinh gọn tích hợp */}
-                            <div className="flex items-center justify-center sm:justify-between gap-3 flex-wrap px-4 py-2.5 border-t border-border/60 bg-secondary/15 text-[11px] text-muted-foreground">
-                              <div className="flex items-center gap-3.5 flex-wrap justify-center">
-                                <span className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-rose-500" /> Gia đình
-                                </span>
-                                <span className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-amber-500" /> Bạn bè
-                                </span>
-                                <span className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-indigo-500" /> Đồng nghiệp
-                                </span>
-                                <span className="flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-emerald-500" /> Khác
-                                </span>
-                              </div>
-                              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground/80">
-                                <span>📖</span> Có nhật ký
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+            {/* Chân bảng lịch: Chú giải màu sắc tinh gọn tích hợp */}
+            <div className="flex items-center justify-center sm:justify-between gap-3 flex-wrap px-4 py-2.5 border-t border-border/60 bg-secondary/15 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-3.5 flex-wrap justify-center">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" /> Gia đình
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" /> Bạn bè
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500" /> Đồng nghiệp
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" /> Khác
+                </span>
+              </div>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground/80">
+                <span>📖</span> Có nhật ký
+              </span>
+            </div>
+          </div>
+        </div>
 
-                        {/* Cột phải (PC): Khối xem nhanh Sự kiện & Nhật ký của Ngày Đang Chọn */}
-                        <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-6 bg-card rounded-3xl border border-border p-4 sm:p-5 shadow-card space-y-4">
-                          <div className="flex flex-col sm:flex-row xl:flex-col sm:items-center xl:items-stretch justify-between gap-3 pb-3 border-b border-border/70">
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="w-2.5 h-2.5 rounded-full gradient-brand shrink-0" />
-                                <h3 className="font-extrabold text-sm text-foreground truncate">
-                                  Chi tiết ngày {selectedDate.getDate()} tháng {selectedDate.getMonth() + 1}, {selectedDate.getFullYear()}
-                                </h3>
-                              </div>
-                              {selectedLunarDate && (
-                                <p className="text-[11px] text-muted-foreground pl-4">
-                                  Âm lịch: {selectedLunarDate.day}/{selectedLunarDate.month}
-                                  {selectedLunarDate.isLeap ? " (nhuận)" : ""}/{selectedLunarDate.year}
-                                </p>
-                              )}
-                            </div>
-                            {/* Cột phải (PC): Inspector Chi Tiết Ngày kiểu Apple / Linear */}
-                            <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-6 bg-card rounded-2xl border border-border/70 p-4 sm:p-5 shadow-xs space-y-5">
-                              {/* Header ngày chọn */}
-                              <div className="space-y-3.5 pb-4 border-b border-border/60">
-                                <div className="space-y-1">
-                                  <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                                    {selectedWeekdayLabel}
-                                  </p>
-                                  <h3 className="text-lg font-bold text-foreground tracking-tight leading-snug">
-                                    Ngày {selectedDate.getDate()} tháng {selectedDate.getMonth() + 1},{" "}
-                                    <span className="font-normal text-muted-foreground">
-                                      {selectedDate.getFullYear()}
-                                    </span>
-                                  </h3>
-                                  {selectedLunarDate && (
-                                    <p className="text-xs text-muted-foreground">
-                                      Âm lịch: {selectedLunarDate.day} tháng {selectedLunarDate.month}
-                                      {selectedLunarDate.isLeap ? " (nhuận)" : ""}, {selectedLunarDate.year}
-                                    </p>
-                                  )}
-                                </div>
-                                {/* Cột phải (PC): Inspector Chi Tiết Ngày kiểu Apple / Linear */}
-                                <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-6 bg-card rounded-2xl border border-border/70 p-4 sm:p-5 shadow-xs space-y-5">
-                                  {/* Header ngày chọn */}
-                                  <div className="space-y-3.5 pb-4 border-b border-border/60">
-                                    <div className="space-y-1">
-                                      <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                                        {selectedWeekdayLabel}
-                                      </p>
-                                      <h3 className="text-lg font-bold text-foreground tracking-tight leading-snug">
-                                        Ngày {selectedDate.getDate()} tháng {selectedDate.getMonth() + 1},{" "}
-                                        <span className="font-normal text-muted-foreground">
-                                          {selectedDate.getFullYear()}
-                                        </span>
-                                      </h3>
-                                      {selectedLunarDate && (
-                                        <p className="text-xs text-muted-foreground">
-                                          Âm lịch: {selectedLunarDate.day} tháng {selectedLunarDate.month}
-                                          {selectedLunarDate.isLeap ? " (nhuận)" : ""}, {selectedLunarDate.year}
-                                        </p>
-                                      )}
-                                    </div>
+        {/* Cột phải (PC): Inspector Chi Tiết Ngày kiểu Apple / Linear */}
+        <div className="xl:col-span-4 min-w-0 xl:sticky xl:top-6 bg-card rounded-2xl border border-border/70 p-4 sm:p-5 shadow-xs space-y-5">
+          {/* Header ngày chọn */}
+          <div className="space-y-3.5 pb-4 border-b border-border/60">
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                {selectedWeekdayLabel}
+              </p>
+              <h3 className="text-lg font-bold text-foreground tracking-tight leading-snug">
+                Ngày {selectedDate.getDate()} tháng {selectedDate.getMonth() + 1},{" "}
+                <span className="font-normal text-muted-foreground">
+                  {selectedDate.getFullYear()}
+                </span>
+              </h3>
+              {selectedLunarDate && (
+                <p className="text-xs text-muted-foreground">
+                  Âm lịch: {selectedLunarDate.day} tháng {selectedLunarDate.month}
+                  {selectedLunarDate.isLeap ? " (nhuận)" : ""}, {selectedLunarDate.year}
+                </p>
+              )}
+            </div>
 
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      {/* Nút 1: Thêm sự kiện mới vào ngày đang chọn */}
-                                      <button
-                                        type="button"
-                                        id="btn-add-event-for-date"
-                                        onClick={handleAddNewEvent}
-                                        className="flex-1 sm:flex-none xl:flex-1 justify-center px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-soft cursor-pointer gradient-brand text-white hover:opacity-95 active:scale-95 touch-manipulation whitespace-nowrap"
-                                        title={`Thêm sự kiện mới cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                      >
-                                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                        <span>Thêm sự kiện</span>
-                                      </button>
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          type="button"
-                                          id="btn-add-event-for-date"
-                                          onClick={handleAddNewEvent}
-                                          className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-primary text-white hover:bg-primary/90 active:scale-[0.98] touch-manipulation whitespace-nowrap shadow-xs"
-                                          title={`Thêm sự kiện mới cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                        >
-                                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                          <span>Thêm sự kiện</span>
-                                        </button>
-                                        <div className="flex items-center gap-2">
-                                          <button
-                                            type="button"
-                                            id="btn-add-event-for-date"
-                                            onClick={handleAddNewEvent}
-                                            className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-primary text-white hover:bg-primary/90 active:scale-[0.98] touch-manipulation whitespace-nowrap shadow-xs"
-                                            title={`Thêm sự kiện mới cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                          >
-                                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                            <span>Thêm sự kiện</span>
-                                          </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                id="btn-add-event-for-date"
+                onClick={handleAddNewEvent}
+                className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-primary text-white hover:bg-primary/90 active:scale-[0.98] touch-manipulation whitespace-nowrap shadow-xs"
+                title={`Thêm sự kiện mới cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Thêm sự kiện</span>
+              </button>
 
-                                          {/* Nút 2: Viết thêm nhật ký (Chỉ hiện khi ngày đang chọn là hôm nay hoặc trong quá khứ) */}
-                                          {!isFutureDate && (
-                                            <button
-                                              type="button"
-                                              id="btn-add-diary-for-date"
-                                              onClick={handleAddNewDiary}
-                                              className="flex-1 sm:flex-none xl:flex-1 justify-center px-3 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all bg-secondary/80 hover:bg-secondary border border-border/80 text-foreground cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap"
-                                              title={`Viết nhật ký cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                            >
-                                              <PenLine className="w-3.5 h-3.5 text-primary" />
-                                              <span>Viết nhật ký</span>
-                                            </button>
-                                          )}
-                                        </div>
-                                      </div>
-                                      {!isFutureDate && (
-                                        <button
-                                          type="button"
-                                          id="btn-add-diary-for-date"
-                                          onClick={handleAddNewDiary}
-                                          className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all bg-secondary/60 hover:bg-secondary border border-border/70 text-foreground cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap"
-                                          title={`Viết nhật ký cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                        >
-                                          <PenLine className="w-3.5 h-3.5 text-muted-foreground" />
-                                          <span>Viết nhật ký</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                  {!isFutureDate && (
-                                    <button
-                                      type="button"
-                                      id="btn-add-diary-for-date"
-                                      onClick={handleAddNewDiary}
-                                      className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all bg-secondary/60 hover:bg-secondary border border-border/70 text-foreground cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap"
-                                      title={`Viết nhật ký cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
-                                    >
-                                      <PenLine className="w-3.5 h-3.5 text-muted-foreground" />
-                                      <span>Viết nhật ký</span>
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
+              {!isFutureDate && (
+                <button
+                  type="button"
+                  id="btn-add-diary-for-date"
+                  onClick={handleAddNewDiary}
+                  className="flex-1 h-9 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-all bg-secondary/60 hover:bg-secondary border border-border/70 text-foreground cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap"
+                  title={`Viết nhật ký cho ngày ${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
+                >
+                  <PenLine className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span>Viết nhật ký</span>
+                </button>
+              )}
+            </div>
+          </div>
 
-                              {/* Nội dung ngày được chọn — 2 cột ở Tablet, 1 cột dọc thoáng mắt khi nằm bên phải trên PC */}
-                              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4">
-                                {/* Nội dung ngày được chọn */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5">
-                                  {/* Nội dung ngày được chọn */}
-                                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5">
+          {/* Nội dung ngày được chọn */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-5">
                                     {/* Cột Nhật ký: Hiển thị danh sách tất cả các bài nhật ký trong ngày */}
                                     <div className="space-y-2.5">
                                       <div className="flex items-center justify-between">
@@ -1735,9 +1293,9 @@ export function MonthCalendarView({
                                         </div>
                                       )}
                                     </div>
-                                  </div>
-                                </div>
-                              </div>
+          </div>
+        </div>
+      </div>
 
                               {/* Drawer Nhập / Xem / Sửa / Xóa Nhật Ký */}
                               <DiaryDrawer
