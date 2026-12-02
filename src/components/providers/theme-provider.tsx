@@ -28,10 +28,45 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     function applyTheme() {
       const isDark =
         theme === "dark" || (theme === "system" && mediaQuery.matches);
-      
+
       root.classList.remove("light", "dark");
       root.classList.add(isDark ? "dark" : "light");
+      root.style.colorScheme = isDark ? "dark" : "light";
       setResolvedTheme(isDark ? "dark" : "light");
+
+      // Đồng bộ màu thanh trạng thái / tai thỏ (iOS Safari, Mobile Simulator, Android Chrome)
+      const statusBarColor = isDark ? "#0f0f15" : "#f9f8fc";
+      root.style.backgroundColor = statusBarColor;
+      if (document.body) {
+        document.body.style.backgroundColor = statusBarColor;
+      }
+
+      // Cập nhật trực tiếp thẻ theme-color đầu tiên (gỡ media query để không bị OS Dark Mode đè)
+      const existingMetas = Array.from(
+        document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+      );
+      if (existingMetas.length > 0) {
+        const primary = existingMetas[0];
+        primary.removeAttribute("media");
+        primary.setAttribute("content", statusBarColor);
+        existingMetas.slice(1).forEach((el) => el.remove());
+      } else {
+        const meta = document.createElement("meta");
+        meta.name = "theme-color";
+        meta.content = statusBarColor;
+        document.head.prepend(meta);
+      }
+
+      // Đồng bộ kiểu chữ trên thanh trạng thái iOS PWA
+      let appleStatusMeta = document.querySelector<HTMLMetaElement>(
+        'meta[name="apple-mobile-web-app-status-bar-style"]'
+      );
+      if (!appleStatusMeta) {
+        appleStatusMeta = document.createElement("meta");
+        appleStatusMeta.name = "apple-mobile-web-app-status-bar-style";
+        document.head.appendChild(appleStatusMeta);
+      }
+      appleStatusMeta.content = isDark ? "black" : "default";
     }
 
     applyTheme();

@@ -15,11 +15,15 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#8b5cf6",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f9f8fc" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f0f15" },
+  ],
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
@@ -27,6 +31,11 @@ export const metadata: Metadata = {
   description:
     "Ứng dụng lưu trữ và tự động nhắc nhở sinh nhật, ngày kỷ niệm, ngày giỗ của người thân, bạn bè qua email với giao diện trẻ trung, hỗ trợ cả âm lịch và dương lịch.",
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Ber",
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
