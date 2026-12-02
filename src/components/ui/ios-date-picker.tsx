@@ -373,10 +373,10 @@ function WheelColumn({ itemsCount, value, onChange, formatItem, label, loop = tr
             key={i}
             onClick={() => handleItemClick(i)}
             className={cn(
-              "absolute left-0 right-0 flex items-center justify-center font-mono select-none transition-colors duration-100",
+              "absolute left-0 right-0 flex items-center justify-center font-mono select-none whitespace-nowrap transition-colors duration-100",
               isCenter
-                ? "text-xl sm:text-2xl font-black text-foreground tracking-tight drop-shadow-xs"
-                : "text-base sm:text-lg font-semibold text-muted-foreground/75"
+                ? "text-lg sm:text-xl font-black text-foreground tracking-tight drop-shadow-xs"
+                : "text-sm sm:text-base font-semibold text-muted-foreground/75"
             )}
             style={{
               height: `${ITEM_HEIGHT}px`,
@@ -481,33 +481,38 @@ export function IosDatePicker({
 
   return (
     <div className={cn("w-full max-w-full space-y-2 select-none overflow-hidden", className)}>
-      {/* 1. Nút hiển thị ngày thu gọn phong cách Apple iOS (Bấm vào để mở/đóng con lăn 3D) */}
-      <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 shrink-0">
+      {/* 1. Nhãn + Theo Âm lịch trên 1 hàng gọn gàng, không bao giờ rớt chữ */}
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 shrink-0 whitespace-nowrap">
           <CalendarIcon className="w-3.5 h-3.5 text-primary" />
           <span>Ngày diễn ra <span className="text-rose-500">*</span></span>
         </label>
 
-        <div className="flex items-center gap-2.5 ml-auto">
-          {headerRight}
+        {headerRight && (
+          <div className="shrink-0 whitespace-nowrap">
+            {headerRight}
+          </div>
+        )}
+      </div>
 
-          {/* Nút bấm iOS Badge mở con lăn */}
-          <button
-            type="button"
-            onClick={() => setIsOpen(!isOpen)}
-            className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all select-none text-left shadow-sm active:scale-95 cursor-pointer shrink-0",
-              isOpen
-                ? "bg-primary text-white border-primary shadow-md ring-2 ring-primary/20"
-                : "bg-secondary/60 hover:bg-secondary border-border text-foreground hover:border-primary/40"
-            )}
-          >
-          <span className="font-mono text-sm font-black tracking-wider">
-            {String(selectedDay).padStart(2, "0")} / {String(selectedMonth).padStart(2, "0")} / {selectedYear}
-          </span>
+      {/* Nút bấm iOS Badge mở con lăn — trải đều full width chống cắt mép */}
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={cn(
+          "w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border transition-all select-none text-left shadow-sm active:scale-[0.99] cursor-pointer",
+          isOpen
+            ? "bg-primary text-white border-primary shadow-md ring-2 ring-primary/20"
+            : "bg-secondary/60 hover:bg-secondary border-border text-foreground hover:border-primary/40"
+        )}
+      >
+        <span className="font-mono text-sm font-black tracking-wider whitespace-nowrap">
+          {String(selectedDay).padStart(2, "0")} / {String(selectedMonth).padStart(2, "0")} / {selectedYear}
+        </span>
+        <span className="flex items-center gap-2 shrink-0">
           <span
             className={cn(
-              "text-[10px] font-semibold px-2 py-0.5 rounded-full",
+              "text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap",
               isOpen
                 ? "bg-white/20 text-white"
                 : "bg-card text-muted-foreground border border-border/50"
@@ -517,13 +522,12 @@ export function IosDatePicker({
           </span>
           <ChevronDown
             className={cn(
-              "w-3.5 h-3.5 transition-transform duration-200",
+              "w-4 h-4 transition-transform duration-200 shrink-0",
               isOpen && "rotate-180"
             )}
           />
-        </button>
-        </div>
-      </div>
+        </span>
+      </button>
 
       {/* 2. Con lăn Apple iOS Cupertino Wheel (UIDatePickerStyle.wheels) */}
       <AnimatePresence>
@@ -561,7 +565,7 @@ export function IosDatePicker({
               </div>
 
               {/* Nhãn 3 cột: Ngày - Tháng - Năm */}
-              <div className="grid grid-cols-3 text-center text-[11px] font-bold text-muted-foreground/80 py-1 border-b border-border/40">
+              <div className="grid grid-cols-[1fr_1.45fr_1.15fr] text-center text-[11px] font-bold text-muted-foreground/80 py-1 border-b border-border/40">
                 <span>Ngày</span>
                 <span>Tháng</span>
                 <span>Năm</span>
@@ -579,7 +583,7 @@ export function IosDatePicker({
                 <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-[42px] rounded-xl bg-white/10 dark:bg-white/[0.08] border-y border-white/20 dark:border-white/10 shadow-sm pointer-events-none z-0 backdrop-blur-[2px]" />
 
                 {/* 3 Cột con lăn: Ngày - Tháng - Năm cuộn vô tận mượt mà */}
-                <div className="flex items-center w-full h-full z-10">
+                <div className="grid grid-cols-[1fr_1.45fr_1.15fr] items-center w-full h-full z-10 px-1">
                   <WheelColumn
                     itemsCount={maxDays}
                     value={Math.min(selectedDay - 1, maxDays - 1)}

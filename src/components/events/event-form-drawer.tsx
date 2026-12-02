@@ -250,7 +250,7 @@ export function EventFormDrawer({
                 stiffness: 350,
                 mass: 0.8,
               }}
-              className="w-full max-w-lg lg:max-w-4xl bg-card rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden max-h-[92vh] lg:max-h-[88vh] flex flex-col will-change-transform transform-gpu select-text overscroll-contain"
+              className="w-full max-w-lg lg:max-w-[960px] xl:max-w-[1020px] bg-card rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden max-h-[92vh] lg:max-h-[88vh] flex flex-col will-change-transform transform-gpu select-text overscroll-contain"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Drawer Header */}
@@ -285,7 +285,7 @@ export function EventFormDrawer({
                     <div className="flex-1 overflow-y-auto p-6 overscroll-contain">
                       <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-7 lg:items-start">
                         {/* CỘT TRÁI (PC): Thông tin cơ bản */}
-                        <div className="space-y-5 lg:col-span-6">
+                        <div className="space-y-5 lg:col-span-6 min-w-0">
                           {/* 1. Tên người / sự kiện & Live Preview Avatar theo ngữ cảnh */}
                           <div className="space-y-3">
                             <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
@@ -412,7 +412,7 @@ export function EventFormDrawer({
                                   key={item.type}
                                   onClick={() => setValue("event_type", item.type as any)}
                                   className={cn(
-                                    "py-2.5 px-3 rounded-xl border text-xs font-semibold text-center transition-all",
+                                    "py-2.5 px-2 rounded-xl border text-xs font-semibold text-center whitespace-nowrap transition-all cursor-pointer",
                                     eventType === item.type
                                       ? "border-primary bg-primary/10 text-primary shadow-sm"
                                       : "border-border bg-card hover:bg-muted text-muted-foreground"
@@ -524,7 +524,7 @@ export function EventFormDrawer({
                         </div>
 
                                 {/* CỘT PHẢI (PC): Tùy chọn nâng cao (mở sẵn trên PC, thu gọn/xổ ra trên Mobile) */}
-              <div className="pt-2 border-t border-border/60 lg:col-span-6 lg:pt-0 lg:border-t-0 lg:border-l lg:border-border/60 lg:pl-7">
+              <div className="pt-2 border-t border-border/60 lg:col-span-6 min-w-0 lg:pt-0 lg:border-t-0 lg:border-l lg:border-border/60 lg:pl-7">
                                 {/* Tiêu đề mục cố định trên PC */}
                                 <div className="hidden lg:flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3.5">
                                   <span className="w-1.5 h-1.5 rounded-full bg-primary" />
@@ -591,7 +591,7 @@ export function EventFormDrawer({
                                                 key={grp.name}
                                                 onClick={() => setValue("group_name", grp.name as any)}
                                                 className={cn(
-                                                  "py-2 px-3 rounded-xl border text-xs font-semibold text-center transition-all",
+                                                  "py-2 px-2 rounded-xl border text-xs font-semibold text-center whitespace-nowrap transition-all cursor-pointer",
                                                   groupName === grp.name
                                                     ? `bg-secondary font-bold ${grp.color} border-2`
                                                     : "border-border bg-card text-muted-foreground hover:bg-muted"
