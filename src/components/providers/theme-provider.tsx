@@ -41,32 +41,27 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         document.body.style.backgroundColor = statusBarColor;
       }
 
-      // Cập nhật trực tiếp thẻ theme-color đầu tiên (gỡ media query để không bị OS Dark Mode đè)
-      const existingMetas = Array.from(
-        document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
-      );
+      // Cập nhật trực tiếp thuộc tính content (TUYỆT ĐỐI KHÔNG gọi .remove() lên node do React/Next.js quản lý để tránh lỗi removeChild)
+      const existingMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
       if (existingMetas.length > 0) {
-        const primary = existingMetas[0];
-        primary.removeAttribute("media");
-        primary.setAttribute("content", statusBarColor);
-        existingMetas.slice(1).forEach((el) => el.remove());
+        existingMetas.forEach((el) => {
+          el.removeAttribute("media");
+          el.setAttribute("content", statusBarColor);
+        });
       } else {
         const meta = document.createElement("meta");
         meta.name = "theme-color";
         meta.content = statusBarColor;
-        document.head.prepend(meta);
+        document.head.appendChild(meta);
       }
 
-      // Đồng bộ kiểu chữ trên thanh trạng thái iOS PWA
-      let appleStatusMeta = document.querySelector<HTMLMetaElement>(
+      // Đồng bộ kiểu chữ trên thanh trạng thái iOS PWA (chỉ cập nhật in-place)
+      const appleStatusMeta = document.querySelector<HTMLMetaElement>(
         'meta[name="apple-mobile-web-app-status-bar-style"]'
       );
-      if (!appleStatusMeta) {
-        appleStatusMeta = document.createElement("meta");
-        appleStatusMeta.name = "apple-mobile-web-app-status-bar-style";
-        document.head.appendChild(appleStatusMeta);
+      if (appleStatusMeta) {
+        appleStatusMeta.setAttribute("content", isDark ? "black" : "default");
       }
-      appleStatusMeta.content = isDark ? "black" : "default";
     }
 
     applyTheme();

@@ -15,10 +15,7 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f8fc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f0f15" },
-  ],
+  themeColor: "#0f0f15",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
