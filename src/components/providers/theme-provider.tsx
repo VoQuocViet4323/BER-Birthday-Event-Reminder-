@@ -55,12 +55,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         document.head.appendChild(meta);
       }
 
-      // Đồng bộ kiểu chữ trên thanh trạng thái iOS PWA (chỉ cập nhật in-place)
+      // Giữ black-translucent cho iOS PWA để nền ứng dụng tràn liền mạch lên vùng tai thỏ, không tạo dải trắng
       const appleStatusMeta = document.querySelector<HTMLMetaElement>(
         'meta[name="apple-mobile-web-app-status-bar-style"]'
       );
       if (appleStatusMeta) {
-        appleStatusMeta.setAttribute("content", isDark ? "black" : "default");
+        appleStatusMeta.setAttribute("content", "black-translucent");
       }
     }
 

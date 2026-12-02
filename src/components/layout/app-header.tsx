@@ -82,194 +82,193 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/80 backdrop-blur-md">
-      <div className="w-full flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
-        {/* Logo & Brand Name */}
-        <Link href="/dashboard" className="flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-2xl gradient-brand flex items-center justify-center text-white text-xl shadow-soft group-hover:scale-105 transition-transform">
-            🎂
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-base md:text-lg tracking-tight bg-gradient-to-r from-purple-600 via-pink-600 to-rose-500 bg-clip-text text-transparent">
-                Nhắc Sự Kiện
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
-                <Sparkles className="w-2.5 h-2.5" /> Pro
-              </span>
-              {isAdmin && (
-                <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-rose-500/20 text-amber-500 border border-amber-500/30">
-                  <ShieldCheck className="w-3 h-3" /> Admin
-                </span>
-              )}
+      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/85 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+        <div className="w-full flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
+          {/* Logo & Brand Name */}
+          <Link href="/dashboard" className="flex items-center gap-2.5 group">
+            <div className="w-10 h-10 rounded-2xl gradient-brand flex items-center justify-center text-white text-xl shadow-soft group-hover:scale-105 transition-transform">
+              🎂
             </div>
-            <p className="text-[11px] text-muted-foreground hidden sm:block">
-              Không bao giờ lỡ ngày quan trọng
-            </p>
-          </div>
-        </Link>
-
-        {/* Thanh tìm kiếm & Hành động */}
-        <div className="flex items-center gap-2.5">
-          {isAdmin && (
-            <Link
-              href="/admin"
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-rose-500/15 border border-amber-500/30 text-amber-500 hover:text-amber-400 text-xs font-bold hover:scale-105 transition-transform shadow-xs"
-              title="Mở Bảng điều khiển Quản trị"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Quản trị</span>
-            </Link>
-          )}
-
-          <CommandMenu onOpenCreateModal={onOpenCreateModal} />
-
-          {/* Nút Tải lại toàn bộ trang (Refresh) */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.92 }}
-            onClick={handleRefreshPage}
-            disabled={isRefreshing}
-            className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary transition-all active:scale-95 border border-border/70 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs group"
-            title="Tải lại toàn bộ trang"
-            aria-label="Tải lại toàn bộ trang"
-          >
-            <RefreshCw
-              className={`w-4 h-4 sm:w-5 sm:h-5 text-foreground/80 group-hover:text-primary transition-all duration-300 ${
-                isRefreshing ? "animate-spin text-primary" : "group-hover:rotate-180"
-              }`}
-            />
-          </motion.button>
-
-          {/* Nút mở nhanh Messenger (Hỗ trợ 1 chạm cho cả Mobile & PC kèm badge realtime) */}
-          <Link
-            href="/messenger"
-            className={cn(
-              "relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
-              pathname === "/messenger"
-                ? "gradient-brand text-white border-transparent shadow-soft"
-                : "bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary border-border/70"
-            )}
-            title="Messenger • Nhắn tin & Kết bạn"
-            aria-label="Mở Messenger"
-          >
-            <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-            {totalBadgeCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm ring-2 ring-background">
-                {totalBadgeCount > 9 ? "9+" : totalBadgeCount}
-              </span>
-            )}
-          </Link>
-
-          <NotificationBellDropdown />
-          <ThemeToggle />
-
-          {/* User Profile Menu */}
-          <div className="relative" ref={dropdownRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="flex items-center gap-2 p-1 pl-2 rounded-2xl hover:bg-secondary active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation select-none"
-              aria-label="Menu tài khoản"
-            >
-              <div className="text-right hidden sm:block">
-                <p className="text-xs font-semibold text-foreground leading-tight">
-                  {profile?.display_name || "Người dùng"}
-                </p>
-                <p className="text-[10px] text-muted-foreground leading-tight flex items-center justify-end gap-1">
-                  {isAdmin ? (
-                    <span className="text-amber-500 font-bold">Quản trị viên</span>
-                  ) : (
-                    "Tài khoản cá nhân"
-                  )}
-                </p>
-              </div>
-              <div className="w-9 h-9 rounded-xl gradient-brand flex items-center justify-center text-white font-bold text-sm shadow-soft overflow-hidden">
-                {profile?.avatar_url ? (
-                  <img
-                    src={profile.avatar_url}
-                    alt={profile.display_name || "Avatar"}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span>{(profile?.display_name || "U").charAt(0).toUpperCase()}</span>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-base md:text-lg tracking-tight bg-gradient-to-r from-purple-600 via-pink-600 to-rose-500 bg-clip-text text-transparent">
+                  Nhắc Sự Kiện
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
+                  <Sparkles className="w-2.5 h-2.5" /> Pro
+                </span>
+                {isAdmin && (
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-rose-500/20 text-amber-500 border border-amber-500/30">
+                    <ShieldCheck className="w-3 h-3" /> Admin
+                  </span>
                 )}
               </div>
-            </button>
+              <p className="text-[11px] text-muted-foreground hidden sm:block">
+                Không bao giờ lỡ ngày quan trọng
+              </p>
+            </div>
+          </Link>
 
-            <AnimatePresence>
-              {menuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: -4 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -4 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute right-0 mt-2 w-56 p-2 rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-2xl z-50 text-xs font-medium space-y-1"
-                >
-                  <div className="px-3 py-2 border-b border-border/50 mb-1">
-                    <div className="flex items-center justify-between">
-                      <p className="font-bold text-sm text-foreground">
-                        {profile?.display_name || "Người dùng"}
-                      </p>
-                      {isAdmin && (
-                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500">
-                          ADMIN
-                        </span>
-                      )}
-                    </div>
-                    {profile?.email ? (
-                      <p className="text-muted-foreground truncate text-xs font-normal mt-0.5">
-                        {profile.email}
-                      </p>
-                    ) : null}
-                  </div>
+          {/* Thanh tìm kiếm & Hành động */}
+          <div className="flex items-center gap-2.5">
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-rose-500/15 border border-amber-500/30 text-amber-500 hover:text-amber-400 text-xs font-bold hover:scale-105 transition-transform shadow-xs"
+                title="Mở Bảng điều khiển Quản trị"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Quản trị</span>
+              </Link>
+            )}
 
-                  {isAdmin && (
-                    <Link
-                      href="/admin"
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 text-amber-500 font-bold hover:bg-amber-500/20 active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-amber-500" />
-                      <span>Bảng Quản Trị Hệ Thống</span>
-                    </Link>
-                  )}
+            <CommandMenu onOpenCreateModal={onOpenCreateModal} />
 
-                  <Link
-                    href="/settings"
-                    onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl text-foreground hover:bg-secondary active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
-                  >
-                    <Settings className="w-4 h-4 text-primary" />
-                    <span>Cài đặt & Hồ sơ</span>
-                  </Link>
+            {/* Nút Tải lại toàn bộ trang (Refresh) */}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={handleRefreshPage}
+              disabled={isRefreshing}
+              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary transition-all active:scale-95 border border-border/70 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs group"
+              title="Tải lại toàn bộ trang"
+              aria-label="Tải lại toàn bộ trang"
+            >
+              <RefreshCw
+                className={`w-4 h-4 sm:w-5 sm:h-5 text-foreground/80 group-hover:text-primary transition-all duration-300 ${isRefreshing ? "animate-spin text-primary" : "group-hover:rotate-180"
+                  }`}
+              />
+            </motion.button>
 
-                  <div className="border-t border-border/50 pt-1 mt-1">
-                    <button
-                      type="button"
-                      disabled={isSigningOut}
-                      onClick={handleSignOut}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-destructive hover:bg-destructive/10 active:bg-destructive/20 active:scale-[0.97] transition-all cursor-pointer touch-manipulation disabled:opacity-60 select-none font-medium"
-                    >
-                      {isSigningOut ? (
-                        <>
-                          <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin shrink-0" />
-                          <span className="font-semibold">Đang đăng xuất...</span>
-                        </>
-                      ) : (
-                        <>
-                          <LogOut className="w-4 h-4 shrink-0" />
-                          <span className="font-semibold">Đăng xuất</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </motion.div>
+            {/* Nút mở nhanh Messenger (Hỗ trợ 1 chạm cho cả Mobile & PC kèm badge realtime) */}
+            <Link
+              href="/messenger"
+              className={cn(
+                "relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
+                pathname === "/messenger"
+                  ? "gradient-brand text-white border-transparent shadow-soft"
+                  : "bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary border-border/70"
               )}
-            </AnimatePresence>
+              title="Messenger • Nhắn tin & Kết bạn"
+              aria-label="Mở Messenger"
+            >
+              <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+              {totalBadgeCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm ring-2 ring-background">
+                  {totalBadgeCount > 9 ? "9+" : totalBadgeCount}
+                </span>
+              )}
+            </Link>
+
+            <NotificationBellDropdown />
+            <ThemeToggle />
+
+            {/* User Profile Menu */}
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="flex items-center gap-2 p-1 pl-2 rounded-2xl hover:bg-secondary active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation select-none"
+                aria-label="Menu tài khoản"
+              >
+                <div className="text-right hidden sm:block">
+                  <p className="text-xs font-semibold text-foreground leading-tight">
+                    {profile?.display_name || "Người dùng"}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground leading-tight flex items-center justify-end gap-1">
+                    {isAdmin ? (
+                      <span className="text-amber-500 font-bold">Quản trị viên</span>
+                    ) : (
+                      "Tài khoản cá nhân"
+                    )}
+                  </p>
+                </div>
+                <div className="w-9 h-9 rounded-xl gradient-brand flex items-center justify-center text-white font-bold text-sm shadow-soft overflow-hidden">
+                  {profile?.avatar_url ? (
+                    <img
+                      src={profile.avatar_url}
+                      alt={profile.display_name || "Avatar"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{(profile?.display_name || "U").charAt(0).toUpperCase()}</span>
+                  )}
+                </div>
+              </button>
+
+              <AnimatePresence>
+                {menuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-2 w-56 p-2 rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-2xl z-50 text-xs font-medium space-y-1"
+                  >
+                    <div className="px-3 py-2 border-b border-border/50 mb-1">
+                      <div className="flex items-center justify-between">
+                        <p className="font-bold text-sm text-foreground">
+                          {profile?.display_name || "Người dùng"}
+                        </p>
+                        {isAdmin && (
+                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500">
+                            ADMIN
+                          </span>
+                        )}
+                      </div>
+                      {profile?.email ? (
+                        <p className="text-muted-foreground truncate text-xs font-normal mt-0.5">
+                          {profile.email}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 text-amber-500 font-bold hover:bg-amber-500/20 active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-amber-500" />
+                        <span>Bảng Quản Trị Hệ Thống</span>
+                      </Link>
+                    )}
+
+                    <Link
+                      href="/settings"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl text-foreground hover:bg-secondary active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
+                    >
+                      <Settings className="w-4 h-4 text-primary" />
+                      <span>Cài đặt & Hồ sơ</span>
+                    </Link>
+
+                    <div className="border-t border-border/50 pt-1 mt-1">
+                      <button
+                        type="button"
+                        disabled={isSigningOut}
+                        onClick={handleSignOut}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-destructive hover:bg-destructive/10 active:bg-destructive/20 active:scale-[0.97] transition-all cursor-pointer touch-manipulation disabled:opacity-60 select-none font-medium"
+                      >
+                        {isSigningOut ? (
+                          <>
+                            <div className="w-4 h-4 border-2 border-destructive border-t-transparent rounded-full animate-spin shrink-0" />
+                            <span className="font-semibold">Đang đăng xuất...</span>
+                          </>
+                        ) : (
+                          <>
+                            <LogOut className="w-4 h-4 shrink-0" />
+                            <span className="font-semibold">Đăng xuất</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
-      </div>
-    </header>
-  );
+      </header>
+      );
 }
