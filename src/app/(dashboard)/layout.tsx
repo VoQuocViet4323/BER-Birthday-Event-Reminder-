@@ -22,6 +22,7 @@ export default function DashboardLayout({
 
   const pathname = usePathname();
   const isMessengerPage = pathname === "/messenger";
+  const isCalendarPage = pathname === "/calendar";
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventWithMeta | null>(null);
@@ -59,6 +60,8 @@ export default function DashboardLayout({
           className={
             isMessengerPage
               ? "flex-1 min-w-0 p-0 lg:p-6 xl:p-8 w-full max-w-7xl"
+              : isCalendarPage
+              ? "flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-12 w-full max-w-[1600px]"
               : "flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-10 pb-24 lg:pb-12 w-full max-w-7xl"
           }
         >
