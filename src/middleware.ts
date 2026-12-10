@@ -77,6 +77,7 @@ export async function middleware(request: NextRequest) {
     url.pathname.startsWith("/dashboard") ||
     url.pathname.startsWith("/events") ||
     url.pathname.startsWith("/calendar") ||
+    url.pathname.startsWith("/tasks") ||
     url.pathname.startsWith("/settings") ||
     url.pathname.startsWith("/history") ||
     url.pathname.startsWith("/onboarding") ||

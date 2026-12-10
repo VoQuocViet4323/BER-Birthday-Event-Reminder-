@@ -8,8 +8,9 @@ import { CommandMenu } from "./command-menu";
 import { NotificationBellDropdown } from "./notification-bell-dropdown";
 import { useUserSettings } from "@/hooks/use-user-settings";
 import { useMessengerNetwork } from "@/hooks/use-messenger";
+import { useTasks } from "@/hooks/use-tasks";
 import { createClient } from "@/lib/supabase/client";
-import { LogOut, Settings, Sparkles, ShieldCheck, RefreshCw, MessageCircle } from "lucide-react";
+import { LogOut, Settings, Sparkles, ShieldCheck, RefreshCw, MessageCircle, ClipboardList } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,7 @@ interface AppHeaderProps {
 export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
   const { profile } = useUserSettings();
   const { totalBadgeCount } = useMessengerNetwork();
+  const { inProgressCount } = useTasks();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -83,15 +85,15 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
 
   return (
       <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/80 backdrop-blur-md">
-        <div className="w-full flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8">
+        <div className="w-full flex items-center justify-between h-16 px-3 sm:px-6 lg:px-8 gap-2">
           {/* Logo & Brand Name */}
-          <Link href="/dashboard" className="flex items-center gap-2.5 group">
-            <div className="w-10 h-10 rounded-2xl gradient-brand flex items-center justify-center text-white text-xl shadow-soft group-hover:scale-105 transition-transform">
+          <Link href="/dashboard" className="flex items-center gap-1.5 sm:gap-2.5 group min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl gradient-brand flex items-center justify-center text-white text-base sm:text-xl shadow-soft group-hover:scale-105 transition-transform shrink-0">
               🎂
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-base md:text-lg tracking-tight bg-gradient-to-r from-purple-600 via-pink-600 to-rose-500 bg-clip-text text-transparent">
+                <span className="font-extrabold text-[13px] sm:text-base md:text-lg tracking-tight bg-gradient-to-r from-purple-600 via-pink-600 to-rose-500 bg-clip-text text-transparent whitespace-nowrap">
                   Nhắc Sự Kiện
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
@@ -110,7 +112,7 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
           </Link>
 
           {/* Thanh tìm kiếm & Hành động */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             {isAdmin && (
               <Link
                 href="/admin"
@@ -130,7 +132,7 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
               whileTap={{ scale: 0.92 }}
               onClick={handleRefreshPage}
               disabled={isRefreshing}
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary transition-all active:scale-95 border border-border/70 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs group"
+              className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary transition-all active:scale-95 border border-border/70 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs group"
               title="Tải lại toàn bộ trang"
               aria-label="Tải lại toàn bộ trang"
             >
@@ -140,11 +142,31 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
               />
             </motion.button>
 
+            {/* Nút mở nhanh Công việc trên Mobile/Tablet (vì PC đã có ở Sidebar trái) */}
+            <Link
+              href="/tasks"
+              className={cn(
+                "lg:hidden relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
+                pathname === "/tasks"
+                  ? "gradient-brand text-white border-transparent shadow-soft"
+                  : "bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary border-border/70"
+              )}
+              title="Công việc cần làm"
+              aria-label="Mở Công việc"
+            >
+              <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5" />
+              {inProgressCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm ring-2 ring-background">
+                  {inProgressCount > 9 ? "9+" : inProgressCount}
+                </span>
+              )}
+            </Link>
+
             {/* Nút mở nhanh Messenger (Hỗ trợ 1 chạm cho cả Mobile & PC kèm badge realtime) */}
             <Link
               href="/messenger"
               className={cn(
-                "relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
+                "relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
                 pathname === "/messenger"
                   ? "gradient-brand text-white border-transparent shadow-soft"
                   : "bg-secondary/80 hover:bg-secondary text-foreground hover:text-primary border-border/70"
@@ -168,7 +190,7 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
               <button
                 type="button"
                 onClick={() => setMenuOpen(!menuOpen)}
-                className="flex items-center gap-2 p-1 pl-2 rounded-2xl hover:bg-secondary active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation select-none"
+                className="flex items-center gap-2 p-0.5 sm:p-1 sm:pl-2 rounded-2xl hover:bg-secondary active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation select-none"
                 aria-label="Menu tài khoản"
               >
                 <div className="text-right hidden sm:block">
@@ -233,6 +255,15 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
                         <span>Bảng Quản Trị Hệ Thống</span>
                       </Link>
                     )}
+
+                    <Link
+                      href="/tasks"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl text-foreground hover:bg-secondary active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
+                    >
+                      <ClipboardList className="w-4 h-4 text-emerald-500" />
+                      <span>Công việc cần làm</span>
+                    </Link>
 
                     <Link
                       href="/settings"

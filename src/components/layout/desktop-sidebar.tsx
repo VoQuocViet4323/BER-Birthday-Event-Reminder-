@@ -14,11 +14,13 @@ import {
   Download,
   ShieldCheck,
   MessageCircle,
+  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEvents } from "@/hooks/use-events";
 import { useUserSettings } from "@/hooks/use-user-settings";
 import { useMessengerNetwork } from "@/hooks/use-messenger";
+import { useTasks } from "@/hooks/use-tasks";
 
 interface DesktopSidebarProps {
   onOpenCreateModal: () => void;
@@ -30,6 +32,7 @@ export function DesktopSidebar({ onOpenCreateModal }: DesktopSidebarProps) {
   const { events } = useEvents();
   const { profile } = useUserSettings();
   const { totalBadgeCount } = useMessengerNetwork();
+  const { inProgressCount } = useTasks();
 
   const isAdmin = profile?.role === "admin";
 
@@ -42,6 +45,12 @@ export function DesktopSidebar({ onOpenCreateModal }: DesktopSidebarProps) {
       badge: events.length > 0 ? events.length : undefined,
     },
     { label: "Lịch sự kiện", href: "/calendar", icon: Calendar },
+    {
+      label: "Công việc",
+      href: "/tasks",
+      icon: ClipboardList,
+      badge: inProgressCount > 0 ? (inProgressCount > 99 ? "99+" : inProgressCount) : undefined,
+    },
     {
       label: "Messenger",
       href: "/messenger",
