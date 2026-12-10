@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import {
   ArrowDownWideNarrow,
   Check,
@@ -484,74 +484,94 @@ export function TasksWorkspace() {
                 />
               ))}
             </div>
-          ) : visibleTasks.length === 0 ? (
-            <div className="bg-card rounded-2xl border border-dashed border-border/80 p-10 text-center space-y-2.5">
-              <div className="w-12 h-12 rounded-2xl bg-secondary/80 text-muted-foreground flex items-center justify-center mx-auto">
-                {activeTab === "trash" ? (
-                  <Trash2 className="w-6 h-6 text-rose-500/60" />
-                ) : activeTab === "completed" ? (
-                  <CheckCircle2 className="w-6 h-6 text-emerald-500/70" />
-                ) : (
-                  <ClipboardList className="w-6 h-6 text-primary/70" />
-                )}
-              </div>
-              <h3 className="text-sm font-bold text-foreground">
-                {searchQuery || priorityFilter !== "all"
-                  ? "Không tìm thấy công việc phù hợp"
-                  : activeTab === "trash"
-                    ? "Thùng rác đang trống"
-                    : activeTab === "completed"
-                      ? "Chưa có công việc nào hoàn thành"
-                      : "Chưa có công việc nào đang thực hiện"}
-              </h3>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-                {searchQuery || priorityFilter !== "all"
-                  ? "Thử xóa bộ lọc hoặc đổi từ khóa tìm kiếm để xem các công việc khác."
-                  : activeTab === "trash"
-                    ? `Các công việc bạn xóa sẽ được giữ tạm tại đây ${TRASH_RETENTION_DAYS} ngày để có thể khôi phục trước khi tự động xóa vĩnh viễn.`
-                    : activeTab === "completed"
-                      ? "Khi làm xong một công việc ở tab Đang làm, bấm nút tích xanh để lưu mốc thời gian hoàn thành tại đây."
-                      : "Bấm nút “+ Thêm công việc” để bắt đầu tạo và quản lý tiến độ công việc của bạn."}
-              </p>
-              {searchQuery || priorityFilter !== "all" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setPriorityFilter("all");
-                  }}
-                  className="mt-1 px-3.5 py-1.5 rounded-xl bg-secondary hover:bg-secondary/80 text-xs font-semibold text-foreground cursor-pointer transition-colors"
-                >
-                  Đặt lại bộ lọc
-                </button>
-              ) : activeTab !== "trash" && activeTab !== "completed" ? (
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(true)}
-                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand text-white text-xs font-bold shadow-soft hover:opacity-95 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Thêm công việc mới</span>
-                </button>
-              ) : null}
-            </div>
           ) : (
-            <div className="space-y-3">
-              <AnimatePresence mode="popLayout">
-                {visibleTasks.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    isEditing={editingTask?.id === task.id}
-                    onToggleComplete={(t) => toggleTaskComplete(t)}
-                    onEdit={handleStartEdit}
-                    onDelete={handleRequestSoftDelete}
-                    onRestore={(t) => restoreTask(t)}
-                    onPermanentDelete={handleRequestPermanentDelete}
-                  />
-                ))}
-              </AnimatePresence>
-            </div>
+            <AnimatePresence mode="wait" initial={false}>
+              {visibleTasks.length === 0 ? (
+                <motion.div
+                  key={`empty-${activeTab}-${priorityFilter}`}
+                  initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                  transition={{ duration: 0.18, ease: "easeOut" }}
+                  className="bg-card rounded-2xl border border-dashed border-border/80 p-10 text-center space-y-2.5"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-secondary/80 text-muted-foreground flex items-center justify-center mx-auto">
+                    {activeTab === "trash" ? (
+                      <Trash2 className="w-6 h-6 text-rose-500/60" />
+                    ) : activeTab === "completed" ? (
+                      <CheckCircle2 className="w-6 h-6 text-emerald-500/70" />
+                    ) : (
+                      <ClipboardList className="w-6 h-6 text-primary/70" />
+                    )}
+                  </div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    {searchQuery || priorityFilter !== "all"
+                      ? "Không tìm thấy công việc phù hợp"
+                      : activeTab === "trash"
+                        ? "Thùng rác đang trống"
+                        : activeTab === "completed"
+                          ? "Chưa có công việc nào hoàn thành"
+                          : "Chưa có công việc nào đang thực hiện"}
+                  </h3>
+                  <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                    {searchQuery || priorityFilter !== "all"
+                      ? "Thử xóa bộ lọc hoặc đổi từ khóa tìm kiếm để xem các công việc khác."
+                      : activeTab === "trash"
+                        ? `Các công việc bạn xóa sẽ được giữ tạm tại đây ${TRASH_RETENTION_DAYS} ngày để có thể khôi phục trước khi tự động xóa vĩnh viễn.`
+                        : activeTab === "completed"
+                          ? "Khi làm xong một công việc ở tab Đang làm, bấm nút tích xanh để lưu mốc thời gian hoàn thành tại đây."
+                          : "Bấm nút “+ Thêm công việc” để bắt đầu tạo và quản lý tiến độ công việc của bạn."}
+                  </p>
+                  {searchQuery || priorityFilter !== "all" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setPriorityFilter("all");
+                      }}
+                      className="mt-1 px-3.5 py-1.5 rounded-xl bg-secondary hover:bg-secondary/80 text-xs font-semibold text-foreground cursor-pointer transition-colors"
+                    >
+                      Đặt lại bộ lọc
+                    </button>
+                  ) : activeTab !== "trash" && activeTab !== "completed" ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateModalOpen(true)}
+                      className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand text-white text-xs font-bold shadow-soft hover:opacity-95 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Thêm công việc mới</span>
+                    </button>
+                  ) : null}
+                </motion.div>
+              ) : (
+                <LayoutGroup id={`tasks-group-${activeTab}`}>
+                  <motion.div
+                    key={`list-${activeTab}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.14, ease: "easeOut" }}
+                    className="space-y-3 relative"
+                  >
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      {visibleTasks.map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          isEditing={editingTask?.id === task.id}
+                          onToggleComplete={(t) => toggleTaskComplete(t)}
+                          onEdit={handleStartEdit}
+                          onDelete={handleRequestSoftDelete}
+                          onRestore={(t) => restoreTask(t)}
+                          onPermanentDelete={handleRequestPermanentDelete}
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </motion.div>
+                </LayoutGroup>
+              )}
+            </AnimatePresence>
           )}
       </section>
 

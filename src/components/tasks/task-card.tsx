@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 interface TaskCardProps {
   task: TaskItem;
+  index?: number;
   isEditing?: boolean;
   onToggleComplete: (task: TaskItem) => void;
   onEdit: (task: TaskItem) => void;
@@ -39,6 +40,7 @@ interface TaskCardProps {
 
 export function TaskCard({
   task,
+  index = 0,
   isEditing = false,
   onToggleComplete,
   onEdit,
@@ -78,13 +80,17 @@ export function TaskCard({
 
   return (
     <motion.article
-      layout
-      initial={{ opacity: 0, y: 8 }}
+      layout="position"
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
-      transition={{ duration: 0.18 }}
+      exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15, ease: "easeOut" } }}
+      transition={{
+        opacity: { duration: 0.2, ease: "easeOut" },
+        y: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+        layout: { type: "spring", stiffness: 420, damping: 36, mass: 0.85 },
+      }}
       className={cn(
-        "group relative rounded-2xl border p-4 transition-all",
+        "group relative rounded-2xl border p-4 transition-colors duration-200 will-change-transform transform-gpu",
         isTrashed
           ? "bg-card/65 border-border/70 opacity-95 hover:border-rose-500/35"
           : isEditing
