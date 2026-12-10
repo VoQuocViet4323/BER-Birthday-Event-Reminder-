@@ -272,6 +272,7 @@ export function useTasks() {
         writeLocalTasks(currentUserId, next);
         return next;
       });
+      toast({ title: "Đã lưu thay đổi công việc", variant: "success" });
     },
     onError: (err: any) => {
       toast({

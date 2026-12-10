@@ -8,10 +8,8 @@ import {
   ClipboardList,
   Database,
   Loader2,
-  PencilLine,
   Plus,
   Search,
-  Sparkles,
   X,
   ChevronDown,
   ChevronUp,
@@ -21,6 +19,7 @@ import { TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
 import { filterAndSortTasks, TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskCard } from "./task-card";
+import { EditTaskModal } from "./edit-task-modal";
 import { cn } from "@/lib/utils";
 
 export function TasksWorkspace() {
@@ -38,13 +37,15 @@ export function TasksWorkspace() {
     deleteTask,
   } = useTasks();
 
-  // Trạng thái Panel tạo / chỉnh sửa công việc
+  // Trạng thái Panel TẠO công việc mới (độc lập hoàn toàn với Panel Sửa)
   const [title, setTitle] = useState("");
   const [contentHtml, setContentHtml] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
-  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
   const [dismissFallbackHint, setDismissFallbackHint] = useState(false);
+
+  // Công việc đang mở trong Panel Chỉnh sửa riêng (Modal)
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
 
   // Trạng thái Tab & bộ lọc danh sách công việc
   const [activeTab, setActiveTab] = useState<TaskTab>("in_progress");
@@ -65,39 +66,28 @@ export function TasksWorkspace() {
 
   const totalCount = tasks.length;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-  const isSaving = isCreating || isUpdating;
 
-  const resetComposer = () => {
+  const resetCreateForm = () => {
     setTitle("");
     setContentHtml("");
     setPriority("medium");
-    setEditingTask(null);
   };
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  const handleCreateSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanTitle = title.trim();
-    if (!cleanTitle || isSaving) return;
+    if (!cleanTitle || isCreating) return;
 
     try {
-      if (editingTask) {
-        await updateTask(editingTask.id, {
-          title: cleanTitle,
-          content_html: contentHtml,
-          priority,
-        });
-        resetComposer();
-      } else {
-        await createTask({
-          title: cleanTitle,
-          content_html: contentHtml,
-          priority,
-        });
-        resetComposer();
-        // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành để thấy ngay việc vừa tạo
-        if (activeTab === "completed") {
-          setActiveTab("in_progress");
-        }
+      await createTask({
+        title: cleanTitle,
+        content_html: contentHtml,
+        priority,
+      });
+      resetCreateForm();
+      // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành để thấy ngay việc vừa tạo
+      if (activeTab === "completed") {
+        setActiveTab("in_progress");
       }
     } catch {
       // Toast lỗi đã được xử lý trong hook useTasks
@@ -106,19 +96,11 @@ export function TasksWorkspace() {
 
   const handleStartEdit = (task: TaskItem) => {
     setEditingTask(task);
-    setTitle(task.title);
-    setContentHtml(task.content_html || "");
-    setPriority(task.priority || "medium");
-    setMobilePanelOpen(true);
-    setTimeout(() => {
-      titleInputRef.current?.focus();
-      titleInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 60);
   };
 
   const handleDeleteTask = async (task: TaskItem) => {
     if (editingTask?.id === task.id) {
-      resetComposer();
+      setEditingTask(null);
     }
     await deleteTask(task);
   };
@@ -188,49 +170,26 @@ export function TasksWorkspace() {
 
       {/* Bố cục chính 2 cột trên PC: Trái = Panel Viết Công Việc, Phải = Tab & Danh sách */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 xl:gap-6 items-start">
-        {/* CỘT TRÁI: Panel Viết / Chỉnh sửa Công việc */}
+        {/* CỘT TRÁI: Panel Viết Công Việc Mới (tách biệt hoàn toàn với Panel Sửa) */}
         <section className="xl:col-span-5 min-w-0 xl:sticky xl:top-20">
           <div className="bg-card rounded-2xl border border-border/80 shadow-xs overflow-visible">
             {/* Thanh tiêu đề Panel */}
             <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-border/60">
               <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={cn(
-                    "w-7 h-7 rounded-xl flex items-center justify-center shrink-0",
-                    editingTask
-                      ? "bg-blue-500/15 text-blue-500"
-                      : "bg-primary/15 text-primary"
-                  )}
-                >
-                  {editingTask ? (
-                    <PencilLine className="w-4 h-4" />
-                  ) : (
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
-                  )}
+                <span className="w-7 h-7 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
                 </span>
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-foreground truncate">
-                    {editingTask ? "Chỉnh sửa công việc" : "Viết công việc cần thực hiện"}
+                    Viết công việc cần thực hiện
                   </h2>
                   <p className="text-[11px] text-muted-foreground truncate">
-                    {editingTask
-                      ? "Cập nhật nội dung và lưu lại thay đổi"
-                      : "Hỗ trợ bôi đen đổi chữ đậm, nghiêng, màu, danh sách..."}
+                    Hỗ trợ bôi đen đổi chữ đậm, nghiêng, màu, danh sách...
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {editingTask && (
-                  <button
-                    type="button"
-                    onClick={resetComposer}
-                    className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary/80 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  >
-                    Hủy sửa
-                  </button>
-                )}
-
                 {/* Nút thu gọn/mở rộng Panel chỉ hiển thị trên Mobile/Tablet */}
                 <button
                   type="button"
@@ -249,7 +208,7 @@ export function TasksWorkspace() {
 
             {/* Nội dung Form nhập liệu */}
             <div className={cn(mobilePanelOpen ? "block" : "hidden xl:block")}>
-              <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
+              <form onSubmit={handleCreateSubmit} className="p-4 sm:p-5 space-y-4">
                 {/* 1. Tiêu đề công việc */}
                 <div className="space-y-1.5">
                   <label
@@ -307,38 +266,33 @@ export function TasksWorkspace() {
                   <RichTextEditor
                     value={contentHtml}
                     onChange={setContentHtml}
-                    onQuickSubmit={() => handleSubmit()}
-                    disabled={isSaving}
+                    onQuickSubmit={() => handleCreateSubmit()}
+                    disabled={isCreating}
                   />
                 </div>
 
-                {/* 4. Nút Lưu / Tạo công việc */}
+                {/* 4. Nút Tạo công việc */}
                 <div className="flex items-center gap-2 pt-1">
                   {(title.trim() || contentHtml) && (
                     <button
                       type="button"
-                      disabled={isSaving}
-                      onClick={resetComposer}
+                      disabled={isCreating}
+                      onClick={resetCreateForm}
                       className="px-4 h-10 rounded-xl border border-border/80 bg-secondary/40 hover:bg-secondary text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      {editingTask ? "Hủy" : "Xóa trắng"}
+                      Xóa trắng
                     </button>
                   )}
 
                   <button
                     type="submit"
-                    disabled={!title.trim() || isSaving}
+                    disabled={!title.trim() || isCreating}
                     className="flex-1 h-10 px-4 rounded-xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
                   >
-                    {isSaving ? (
+                    {isCreating ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang lưu...</span>
-                      </>
-                    ) : editingTask ? (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Lưu thay đổi</span>
+                        <span>Đang thêm...</span>
                       </>
                     ) : (
                       <>
@@ -549,6 +503,13 @@ export function TasksWorkspace() {
           )}
         </section>
       </div>
+      {/* Panel Chỉnh sửa công việc riêng biệt (Modal) */}
+      <EditTaskModal
+        task={editingTask}
+        isSaving={isUpdating}
+        onClose={() => setEditingTask(null)}
+        onSave={updateTask}
+      />
     </div>
   );
 }
