@@ -14,6 +14,7 @@ import {
 import { TaskItem, TaskPriority, UpdateTaskInput } from "@/types/tasks";
 import { formatTaskDateTime, TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
+import { TaskSchedulePicker } from "./task-schedule-picker";
 import { cn } from "@/lib/utils";
 
 interface EditTaskModalProps {
@@ -33,6 +34,9 @@ export function EditTaskModal({
   const [title, setTitle] = useState("");
   const [contentHtml, setContentHtml] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [dueAt, setDueAt] = useState<string | null>(null);
+  const [remindAt, setRemindAt] = useState<string | null>(null);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
 
@@ -46,6 +50,9 @@ export function EditTaskModal({
     setTitle(task.title);
     setContentHtml(task.content_html || "");
     setPriority(task.priority || "medium");
+    setDueAt(task.due_at || null);
+    setRemindAt(task.remind_at || null);
+    setReminderEnabled(Boolean(task.reminder_enabled));
     const timer = setTimeout(() => {
       titleInputRef.current?.focus();
     }, 80);
@@ -79,6 +86,9 @@ export function EditTaskModal({
         title: title.trim(),
         content_html: contentHtml,
         priority,
+        due_at: dueAt,
+        remind_at: reminderEnabled ? remindAt : null,
+        reminder_enabled: Boolean(reminderEnabled && remindAt),
       });
       onClose();
     } catch {
@@ -223,6 +233,18 @@ export function EditTaskModal({
                     disabled={isSaving}
                   />
                 </div>
+
+                {/* 4. Hạn hoàn thành & Nhắc nhở Email */}
+                <TaskSchedulePicker
+                  dueAt={dueAt}
+                  remindAt={remindAt}
+                  reminderEnabled={reminderEnabled}
+                  reminderSentAt={task.reminder_sent_at}
+                  onChangeDueAt={setDueAt}
+                  onChangeRemindAt={setRemindAt}
+                  onChangeReminderEnabled={setReminderEnabled}
+                  disabled={isSaving}
+                />
               </div>
 
               {/* Footer Actions */}

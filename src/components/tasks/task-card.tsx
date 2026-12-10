@@ -2,9 +2,13 @@
 
 import { motion } from "framer-motion";
 import {
+  AlertCircle,
+  Bell,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
+  MailCheck,
   Pencil,
   Trash2,
   Timer,
@@ -14,6 +18,7 @@ import { TaskItem } from "@/types/tasks";
 import {
   formatTaskDateTime,
   formatTaskDuration,
+  getTaskDeadlineInfo,
   sanitizeTaskHtml,
   TASK_PRIORITY_META,
 } from "@/lib/task-utils";
@@ -39,6 +44,10 @@ export function TaskCard({
   const safeHtml = sanitizeTaskHtml(task.content_html || "");
   const createdLabel = formatTaskDateTime(task.created_at);
   const completedLabel = formatTaskDateTime(task.completed_at);
+  const dueLabel = formatTaskDateTime(task.due_at);
+  const remindLabel = formatTaskDateTime(task.remind_at);
+  const reminderSentLabel = formatTaskDateTime(task.reminder_sent_at);
+  const deadlineInfo = getTaskDeadlineInfo(task);
   const durationLabel = isCompleted
     ? formatTaskDuration(task.created_at, task.completed_at)
     : "";
@@ -155,6 +164,63 @@ export function TaskCard({
               )}
               dangerouslySetInnerHTML={{ __html: safeHtml }}
             />
+          )}
+
+          {/* Dải badge Hạn cần hoàn thành & Lịch nhắc nhở Email (nếu có) */}
+          {(dueLabel || (task.reminder_enabled && remindLabel)) && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {dueLabel && (
+                <span
+                  suppressHydrationWarning
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border",
+                    isCompleted
+                      ? "bg-secondary/50 border-border/60 text-muted-foreground"
+                      : deadlineInfo?.state === "overdue"
+                        ? "bg-rose-500/12 border-rose-500/35 text-rose-500"
+                        : deadlineInfo?.state === "due_soon"
+                          ? "bg-amber-500/12 border-amber-500/35 text-amber-600 dark:text-amber-400"
+                          : "bg-indigo-500/10 border-indigo-500/25 text-indigo-600 dark:text-indigo-400"
+                  )}
+                >
+                  {!isCompleted && deadlineInfo?.state === "overdue" ? (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="tabular-nums">Hạn: {dueLabel}</span>
+                  {!isCompleted && deadlineInfo && (
+                    <span className="font-bold">• {deadlineInfo.label}</span>
+                  )}
+                </span>
+              )}
+
+              {task.reminder_enabled && remindLabel && (
+                <span
+                  suppressHydrationWarning
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border",
+                    task.reminder_sent_at
+                      ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400"
+                      : "bg-primary/10 border-primary/25 text-primary"
+                  )}
+                >
+                  {task.reminder_sent_at ? (
+                    <>
+                      <MailCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span className="tabular-nums">
+                        Đã gửi email nhắc lúc {reminderSentLabel || remindLabel}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="w-3.5 h-3.5 shrink-0" />
+                      <span className="tabular-nums">Nhắc email: {remindLabel}</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
           )}
 
           {/* Thanh thông tin thời gian tạo & thời gian hoàn thành rõ ràng */}

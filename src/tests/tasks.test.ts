@@ -6,7 +6,16 @@ import {
   formatTaskDuration,
   computeNextTaskToggleState,
   filterAndSortTasks,
+  computeQuickRemindAt,
+  getTaskDeadlineInfo,
+  isTaskReminderDue,
+  toDateTimeLocalValue,
+  fromDateTimeLocalValue,
 } from "../lib/task-utils";
+import {
+  formatTaskReminderSubject,
+  generateTaskReminderEmailHtml,
+} from "../lib/email/template-builder";
 import { TaskItem } from "../types/tasks";
 
 const makeTask = (overrides: Partial<TaskItem>): TaskItem => ({
@@ -160,6 +169,134 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
 
       const byPriority = filterAndSortTasks(allTasks, { tab: "all", priority: "high" });
       expect(byPriority.map((t) => t.id)).toEqual(["1", "4"]);
+    });
+  });
+
+  describe("Deadline & Email Reminder Utilities", () => {
+    it("computeQuickRemindAt tính đúng các mốc nhắc nhanh trước hạn hoàn thành", () => {
+      const due = "2026-12-12T10:00:00.000Z";
+      expect(computeQuickRemindAt(due, "15m")).toBe("2026-12-12T09:45:00.000Z");
+      expect(computeQuickRemindAt(due, "1h")).toBe("2026-12-12T09:00:00.000Z");
+      expect(computeQuickRemindAt(due, "3h")).toBe("2026-12-12T07:00:00.000Z");
+      expect(computeQuickRemindAt(due, "1d")).toBe("2026-12-11T10:00:00.000Z");
+      expect(computeQuickRemindAt(due, "at_due")).toBe("2026-12-12T10:00:00.000Z");
+    });
+
+    it("getTaskDeadlineInfo phân biệt chính xác quá hạn, sắp đến hạn (<24h), còn xa và bỏ qua việc đã xong", () => {
+      const now = new Date("2026-12-10T10:00:00.000Z");
+
+      const overdue = getTaskDeadlineInfo(
+        { status: "in_progress", due_at: "2026-12-10T08:00:00.000Z" },
+        now
+      );
+      expect(overdue?.state).toBe("overdue");
+      expect(overdue?.label).toContain("Quá hạn 2 giờ");
+
+      const dueSoon = getTaskDeadlineInfo(
+        { status: "in_progress", due_at: "2026-12-10T13:30:00.000Z" },
+        now
+      );
+      expect(dueSoon?.state).toBe("due_soon");
+      expect(dueSoon?.label).toContain("Còn 3 giờ 30 phút");
+
+      const upcoming = getTaskDeadlineInfo(
+        { status: "in_progress", due_at: "2026-12-13T10:00:00.000Z" },
+        now
+      );
+      expect(upcoming?.state).toBe("upcoming");
+      expect(upcoming?.label).toContain("Còn 3 ngày");
+
+      expect(
+        getTaskDeadlineInfo({ status: "completed", due_at: "2026-12-10T08:00:00.000Z" }, now)
+      ).toBeNull();
+    });
+
+    it("isTaskReminderDue kích hoạt đúng Catch-up khi đến/qua giờ nhắc và chặn gửi trùng", () => {
+      const now = new Date("2026-12-10T10:00:00.000Z");
+
+      // Đến/qua giờ nhắc + đang làm + bật nhắc + chưa gửi -> TRUE
+      expect(
+        isTaskReminderDue(
+          {
+            status: "in_progress",
+            reminder_enabled: true,
+            remind_at: "2026-12-10T09:55:00.000Z",
+            reminder_sent_at: null,
+          },
+          now
+        )
+      ).toBe(true);
+
+      // Chưa đến giờ nhắc -> FALSE
+      expect(
+        isTaskReminderDue(
+          {
+            status: "in_progress",
+            reminder_enabled: true,
+            remind_at: "2026-12-10T10:05:00.000Z",
+            reminder_sent_at: null,
+          },
+          now
+        )
+      ).toBe(false);
+
+      // Đã gửi rồi -> FALSE (chống trùng lặp)
+      expect(
+        isTaskReminderDue(
+          {
+            status: "in_progress",
+            reminder_enabled: true,
+            remind_at: "2026-12-10T09:00:00.000Z",
+            reminder_sent_at: "2026-12-10T09:00:05.000Z",
+          },
+          now
+        )
+      ).toBe(false);
+
+      // Công việc đã hoàn thành -> FALSE
+      expect(
+        isTaskReminderDue(
+          {
+            status: "completed",
+            reminder_enabled: true,
+            remind_at: "2026-12-10T09:00:00.000Z",
+            reminder_sent_at: null,
+          },
+          now
+        )
+      ).toBe(false);
+    });
+
+    it("toDateTimeLocalValue & fromDateTimeLocalValue chuyển đổi 2 chiều không lệch phút", () => {
+      const localStr = "2026-12-15T14:30";
+      const iso = fromDateTimeLocalValue(localStr);
+      expect(iso).toBeTruthy();
+      expect(toDateTimeLocalValue(iso)).toBe(localStr);
+    });
+
+    it("formatTaskReminderSubject và generateTaskReminderEmailHtml sinh email nhắc việc chuẩn xác, an toàn XSS", () => {
+      const items = [
+        {
+          id: "t-1",
+          title: 'Nộp hợp đồng <script>alert(1)</script>',
+          contentHtml: "<b>Đưa sang kế toán</b>",
+          priority: "high" as const,
+          dueAtFormatted: "17:00 • 10/12/2026",
+          deadlineBadge: "Còn 2 giờ",
+          isOverdue: false,
+          remindAtFormatted: "15:00 • 10/12/2026",
+        },
+      ];
+      expect(formatTaskReminderSubject(items)).toContain("[Nhắc công việc]:");
+      const html = generateTaskReminderEmailHtml({
+        userName: "Việt",
+        tasks: items,
+      });
+      expect(html).not.toContain("<script>");
+      expect(html).toContain("&lt;script&gt;");
+      expect(html).toContain("17:00 • 10/12/2026");
+      expect(html).toContain("Còn 2 giờ");
+      expect(html).toContain("/tasks");
     });
   });
 });

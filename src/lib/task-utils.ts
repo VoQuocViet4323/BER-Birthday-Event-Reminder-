@@ -270,3 +270,122 @@ export const TASK_PRIORITY_META: Record<
     activeClass: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/50",
   },
 };
+
+export type TaskRemindPreset = "15m" | "1h" | "3h" | "1d" | "at_due";
+
+/**
+ * Chuyển ISO string sang giá trị "YYYY-MM-DDTHH:mm" theo giờ địa phương cho input datetime-local
+ */
+export function toDateTimeLocalValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mi = String(dt.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+
+/**
+ * Chuyển giá trị từ input datetime-local ("YYYY-MM-DDTHH:mm") sang ISO UTC chuẩn
+ */
+export function fromDateTimeLocalValue(localVal: string | null | undefined): string | null {
+  if (!localVal || !localVal.trim()) return null;
+  const dt = new Date(localVal);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toISOString();
+}
+
+/**
+ * Tính thời điểm nhắc email nhanh theo mốc trước hạn hoàn thành
+ */
+export function computeQuickRemindAt(
+  dueAtIso: string | null | undefined,
+  preset: TaskRemindPreset
+): string | null {
+  if (!dueAtIso) return null;
+  const dueMs = new Date(dueAtIso).getTime();
+  if (Number.isNaN(dueMs)) return null;
+
+  const offsetMsMap: Record<TaskRemindPreset, number> = {
+    "15m": 15 * 60_000,
+    "1h": 60 * 60_000,
+    "3h": 3 * 60 * 60_000,
+    "1d": 24 * 60 * 60_000,
+    at_due: 0,
+  };
+
+  return new Date(dueMs - offsetMsMap[preset]).toISOString();
+}
+
+export interface TaskDeadlineInfo {
+  state: "overdue" | "due_soon" | "upcoming";
+  label: string;
+}
+
+/**
+ * Đánh giá trạng thái hạn hoàn thành (Quá hạn / Sắp đến hạn trong 24h / Còn thời gian)
+ */
+export function getTaskDeadlineInfo(
+  task: Pick<TaskItem, "due_at" | "status">,
+  now: Date = new Date()
+): TaskDeadlineInfo | null {
+  if (!task.due_at || task.status === "completed") return null;
+  const dueMs = new Date(task.due_at).getTime();
+  if (Number.isNaN(dueMs)) return null;
+
+  const diffMs = dueMs - now.getTime();
+  const absMins = Math.floor(Math.abs(diffMs) / 60_000);
+
+  const formatSpan = (mins: number) => {
+    if (mins < 1) return "ít hơn 1 phút";
+    if (mins < 60) return `${mins} phút`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (hours < 24) {
+      return remMins > 0 ? `${hours} giờ ${remMins} phút` : `${hours} giờ`;
+    }
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days} ngày ${remHours} giờ` : `${days} ngày`;
+  };
+
+  if (diffMs < 0) {
+    return {
+      state: "overdue",
+      label: `Quá hạn ${formatSpan(absMins)}`,
+    };
+  }
+
+  if (diffMs <= 24 * 60 * 60_000) {
+    return {
+      state: "due_soon",
+      label: `Còn ${formatSpan(absMins)}`,
+    };
+  }
+
+  return {
+    state: "upcoming",
+    label: `Còn ${formatSpan(absMins)}`,
+  };
+}
+
+/**
+ * Kiểm tra công việc có đến hạn gửi email nhắc nhở tại thời điểm `now` không (hỗ trợ Catch-up Reminder)
+ */
+export function isTaskReminderDue(
+  task: Pick<TaskItem, "status" | "reminder_enabled" | "remind_at" | "reminder_sent_at">,
+  now: Date = new Date()
+): boolean {
+  if (task.status !== "in_progress") return false;
+  if (!task.reminder_enabled) return false;
+  if (!task.remind_at) return false;
+  if (task.reminder_sent_at) return false;
+
+  const remindMs = new Date(task.remind_at).getTime();
+  if (Number.isNaN(remindMs)) return false;
+
+  return remindMs <= now.getTime();
+}

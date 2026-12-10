@@ -56,6 +56,26 @@ function isMissingTasksTableError(err: any): boolean {
   );
 }
 
+function isMissingTasksColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    msg.includes("due_at") ||
+    msg.includes("remind_at") ||
+    msg.includes("reminder_enabled") ||
+    msg.includes("reminder_sent_at")
+  );
+}
+
+function triggerImmediateReminderCheck() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("trigger-reminder-check"));
+  fetch("/api/cron/check-reminders", { method: "POST" }).catch(() => {});
+}
+
 function generateLocalId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -146,6 +166,9 @@ export function useTasks() {
       const cleanHtml = sanitizeTaskHtml(input.content_html || "");
       const cleanText = extractPlainTextFromHtml(cleanHtml);
       const nowIso = new Date().toISOString();
+      const dueAt = input.due_at || null;
+      const reminderEnabled = Boolean(input.reminder_enabled && input.remind_at);
+      const remindAt = reminderEnabled ? input.remind_at || null : null;
 
       const newLocalItem: TaskItem = {
         id: generateLocalId(),
@@ -155,6 +178,10 @@ export function useTasks() {
         content_text: cleanText,
         status: "in_progress",
         priority: input.priority || "medium",
+        due_at: dueAt,
+        remind_at: remindAt,
+        reminder_enabled: reminderEnabled,
+        reminder_sent_at: null,
         created_at: nowIso,
         completed_at: null,
         updated_at: nowIso,
@@ -166,18 +193,37 @@ export function useTasks() {
         return newLocalItem;
       }
 
-      const { data, error } = await (supabase as any)
+      const fullPayload: Record<string, any> = {
+        user_id: currentUserId,
+        title: cleanTitle,
+        content_html: cleanHtml,
+        content_text: cleanText,
+        status: "in_progress",
+        priority: input.priority || "medium",
+        due_at: dueAt,
+        remind_at: remindAt,
+        reminder_enabled: reminderEnabled,
+      };
+
+      let { data, error } = await (supabase as any)
         .from("tasks")
-        .insert({
-          user_id: currentUserId,
-          title: cleanTitle,
-          content_html: cleanHtml,
-          content_text: cleanText,
-          status: "in_progress",
-          priority: input.priority || "medium",
-        } as any)
+        .insert(fullPayload as any)
         .select("*")
         .single();
+
+      // Nếu DB chưa chạy migration 027 (chưa có cột due_at/remind_at), fallback lưu bản cơ bản tránh lỗi
+      if (error && isMissingTasksColumnError(error)) {
+        const { due_at: _d, remind_at: _r, reminder_enabled: _re, ...basePayload } = fullPayload;
+        const retry = await (supabase as any)
+          .from("tasks")
+          .insert(basePayload as any)
+          .select("*")
+          .single();
+        data = retry.data
+          ? { ...retry.data, due_at: dueAt, remind_at: remindAt, reminder_enabled: reminderEnabled }
+          : null;
+        error = retry.error;
+      }
 
       if (error) {
         if (isMissingTasksTableError(error)) {
@@ -197,7 +243,15 @@ export function useTasks() {
         writeLocalTasks(currentUserId, next);
         return next;
       });
-      toast({ title: "Đã thêm công việc mới", variant: "success" });
+      toast({
+        title: created.reminder_enabled
+          ? "Đã thêm công việc & đặt lịch nhắc Email"
+          : "Đã thêm công việc mới",
+        variant: "success",
+      });
+      if (created.reminder_enabled && created.remind_at && created.status === "in_progress") {
+        triggerImmediateReminderCheck();
+      }
     },
     onError: (err: any) => {
       toast({
@@ -233,9 +287,31 @@ export function useTasks() {
       if (input.completed_at !== undefined) {
         patch.completed_at = input.completed_at;
       }
+      if (input.due_at !== undefined) {
+        patch.due_at = input.due_at;
+      }
+      if (input.reminder_enabled !== undefined) {
+        patch.reminder_enabled = Boolean(input.reminder_enabled);
+      }
+      if (input.remind_at !== undefined) {
+        patch.remind_at = input.remind_at;
+      }
+      if (input.reminder_sent_at !== undefined) {
+        patch.reminder_sent_at = input.reminder_sent_at;
+      }
 
       const currentList = queryClient.getQueryData<TaskItem[]>(queryKey) || readLocalTasks(currentUserId);
       const existing = currentList.find((t) => t.id === id);
+
+      // Nếu người dùng đổi giờ nhắc mới hoặc bật lại nhắc nhở -> reset reminder_sent_at về null để gửi theo lịch mới
+      if (
+        existing &&
+        input.reminder_sent_at === undefined &&
+        ((input.remind_at !== undefined && input.remind_at !== existing.remind_at) ||
+          (input.reminder_enabled === true && !existing.reminder_enabled))
+      ) {
+        patch.reminder_sent_at = null;
+      }
 
       if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
         if (!existing) throw new Error("Không tìm thấy công việc.");
@@ -245,13 +321,32 @@ export function useTasks() {
         return updated;
       }
 
-      const { data, error } = await (supabase as any)
+      let { data, error } = await (supabase as any)
         .from("tasks")
         .update(patch as any)
         .eq("id", id)
         .eq("user_id", currentUserId)
         .select("*")
         .single();
+
+      if (error && isMissingTasksColumnError(error)) {
+        const {
+          due_at: _d,
+          remind_at: _r,
+          reminder_enabled: _re,
+          reminder_sent_at: _rs,
+          ...basePatch
+        } = patch;
+        const retry = await (supabase as any)
+          .from("tasks")
+          .update(basePatch as any)
+          .eq("id", id)
+          .eq("user_id", currentUserId)
+          .select("*")
+          .single();
+        data = retry.data ? { ...retry.data, ...patch } : null;
+        error = retry.error;
+      }
 
       if (error) {
         if (isMissingTasksTableError(error) && existing) {
@@ -273,6 +368,14 @@ export function useTasks() {
         return next;
       });
       toast({ title: "Đã lưu thay đổi công việc", variant: "success" });
+      if (
+        updated.reminder_enabled &&
+        updated.remind_at &&
+        !updated.reminder_sent_at &&
+        updated.status === "in_progress"
+      ) {
+        triggerImmediateReminderCheck();
+      }
     },
     onError: (err: any) => {
       toast({

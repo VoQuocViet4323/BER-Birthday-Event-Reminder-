@@ -582,3 +582,206 @@ export function generateReminderEmailHtml(params: {
 </body>
 </html>`;
 }
+
+// ==============================================================================
+// TASK REMINDER EMAIL TEMPLATE: THÔNG BÁO HẠN HOÀN THÀNH & NHẮC NHỞ CÔNG VIỆC
+// ==============================================================================
+
+export interface TaskReminderEmailItem {
+  id: string;
+  title: string;
+  contentHtml?: string | null;
+  contentText?: string | null;
+  priority: "low" | "medium" | "high";
+  dueAtFormatted?: string | null;
+  deadlineBadge?: string | null;
+  isOverdue?: boolean;
+  remindAtFormatted?: string | null;
+}
+
+function escapeHtmlEmail(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Tạo tiêu đề email nhắc công việc: "[Nhắc công việc]: <Tên công việc>"
+ */
+export function formatTaskReminderSubject(tasks: TaskReminderEmailItem[]): string {
+  if (!tasks || tasks.length === 0) {
+    return "[Nhắc công việc]: Bạn có công việc cần hoàn thành";
+  }
+  const names = tasks.map((t) => t.title).join(", ");
+  return `[Nhắc công việc]: ${names}`;
+}
+
+export function generateTaskReminderEmailHtml(params: {
+  userName?: string;
+  tasks: TaskReminderEmailItem[];
+  appUrl?: string;
+  unsubscribeUrl?: string;
+}): string {
+  const { tasks } = params;
+  const userName = escapeHtmlEmail(params.userName || "Bạn");
+  const appUrl = resolveProductionAppUrl(params.appUrl);
+  const unsubscribeUrl =
+    params.unsubscribeUrl &&
+    !params.unsubscribeUrl.includes("localhost") &&
+    !params.unsubscribeUrl.includes("127.0.0.1")
+      ? params.unsubscribeUrl
+      : `${appUrl}/settings`;
+
+  const priorityConfig: Record<
+    string,
+    { label: string; bg: string; color: string; border: string }
+  > = {
+    high: {
+      label: "Ưu tiên cao",
+      bg: "#fef2f2",
+      color: "#dc2626",
+      border: "#fecaca",
+    },
+    medium: {
+      label: "Trung bình",
+      bg: "#fffbeb",
+      color: "#d97706",
+      border: "#fde68a",
+    },
+    low: {
+      label: "Thấp",
+      bg: "#f0f9ff",
+      color: "#0284c7",
+      border: "#bae6fd",
+    },
+  };
+
+  const taskCardsHtml = tasks
+    .map((task) => {
+      const p = priorityConfig[task.priority] || priorityConfig.medium;
+      const bodyHtml = task.contentHtml?.trim()
+        ? task.contentHtml
+        : task.contentText?.trim()
+          ? escapeHtmlEmail(task.contentText).replace(/\n/g, "<br>")
+          : "";
+
+      const dueRow = task.dueAtFormatted
+        ? `<tr>
+            <td style="padding: 4px 0; font-size: 13px; color: #475569; width: 132px; vertical-align: top; font-family: ${EMAIL_FONT_STACK};">
+              Hạn hoàn thành:
+            </td>
+            <td style="padding: 4px 0; font-size: 13px; font-weight: 700; color: ${task.isOverdue ? "#dc2626" : "#2563eb"}; vertical-align: top; font-family: ${EMAIL_FONT_STACK};">
+              ${escapeHtmlEmail(task.dueAtFormatted)}
+              ${
+                task.deadlineBadge
+                  ? `<span style="display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: ${task.isOverdue ? "#fee2e2" : "#fef3c7"}; color: ${task.isOverdue ? "#b91c1c" : "#b45309"};">${escapeHtmlEmail(task.deadlineBadge)}</span>`
+                  : ""
+              }
+            </td>
+          </tr>`
+        : "";
+
+      const remindRow = task.remindAtFormatted
+        ? `<tr>
+            <td style="padding: 4px 0; font-size: 13px; color: #475569; width: 132px; vertical-align: top; font-family: ${EMAIL_FONT_STACK};">
+              Lịch nhắc nhở:
+            </td>
+            <td style="padding: 4px 0; font-size: 13px; font-weight: 600; color: #334155; vertical-align: top; font-family: ${EMAIL_FONT_STACK};">
+              ${escapeHtmlEmail(task.remindAtFormatted)}
+            </td>
+          </tr>`
+        : "";
+
+      const bodyBlock = bodyHtml
+        ? `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border-left: 3px solid #6366f1; font-size: 13px; color: #1e293b; line-height: 1.6; font-family: ${EMAIL_FONT_STACK};">
+            ${bodyHtml}
+          </div>`
+        : "";
+
+      return `
+      <div style="margin-bottom: 14px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+        <div style="padding: 12px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="font-size: 15px; font-weight: 800; color: #0f172a; font-family: ${EMAIL_FONT_STACK}; line-height: 1.35;">
+                ✅ ${escapeHtmlEmail(task.title)}
+              </td>
+              <td align="right" style="vertical-align: top; padding-left: 8px; white-space: nowrap;">
+                <span style="display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: ${p.bg}; color: ${p.color}; border: 1px solid ${p.border}; font-family: ${EMAIL_FONT_STACK};">
+                  ${p.label}
+                </span>
+              </td>
+            </tr>
+          </table>
+        </div>
+        <div style="padding: 12px 14px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0">
+            ${dueRow}
+            ${remindRow}
+          </table>
+          ${bodyBlock}
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhắc nhở công việc - BER</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: ${EMAIL_FONT_STACK};">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f1f5f9; padding: 20px 10px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);">
+          <tr>
+            <td style="background: linear-gradient(135deg, #4f46e5 0%, #9333ea 55%, #ec4899 100%); padding: 20px 22px; color: #ffffff;">
+              <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; opacity: 0.9; font-family: ${EMAIL_FONT_STACK};">
+                NHẮC NHỞ CÔNG VIỆC • BER
+              </p>
+              <h1 style="margin: 0; font-size: 19px; font-weight: 800; line-height: 1.3; font-family: ${EMAIL_FONT_STACK};">
+                ⏰ Bạn có ${tasks.length} công việc đến giờ nhắc nhở
+              </h1>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding: 20px 22px;">
+              <p style="margin: 0 0 14px 0; font-size: 13.5px; color: #334155; line-height: 1.55; font-family: ${EMAIL_FONT_STACK};">
+                Xin chào <strong>${userName}</strong>, đây là thông báo nhắc nhở tự động cho các công việc chưa hoàn thành của bạn:
+              </p>
+
+              ${taskCardsHtml}
+
+              <div style="text-align: center; margin: 18px 0 12px 0;">
+                <a href="${appUrl}/tasks" target="_blank" style="display: inline-block; background: #4f46e5; color: #ffffff !important; text-decoration: none; font-weight: 700; font-size: 13.5px; padding: 11px 22px; border-radius: 10px; font-family: ${EMAIL_FONT_STACK};">
+                  📋 Mở danh sách Công việc →
+                </a>
+              </div>
+
+              <p style="margin: 14px 0 0 0; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.5; font-family: ${EMAIL_FONT_STACK};">
+                Khi đã làm xong, hãy bấm nút tích xanh trên ứng dụng để ghi nhận thời gian hoàn thành.
+              </p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="background: #f8fafc; padding: 13px 16px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; font-family: ${EMAIL_FONT_STACK};">
+              <a href="${appUrl}/tasks" target="_blank" style="color: #4f46e5; text-decoration: none; font-weight: 600;">Quản lý công việc</a>
+              &nbsp;•&nbsp;
+              <a href="${unsubscribeUrl}" target="_blank" style="color: #64748b; text-decoration: underline;">Cài đặt email</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}

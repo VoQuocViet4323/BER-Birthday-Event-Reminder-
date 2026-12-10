@@ -18,6 +18,7 @@ import { useTasks } from "@/hooks/use-tasks";
 import { TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
 import { filterAndSortTasks, TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
+import { TaskSchedulePicker } from "./task-schedule-picker";
 import { TaskCard } from "./task-card";
 import { EditTaskModal } from "./edit-task-modal";
 import { DeleteTaskModal } from "./delete-task-modal";
@@ -42,6 +43,9 @@ export function TasksWorkspace() {
   const [title, setTitle] = useState("");
   const [contentHtml, setContentHtml] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [dueAt, setDueAt] = useState<string | null>(null);
+  const [remindAt, setRemindAt] = useState<string | null>(null);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
   const [dismissFallbackHint, setDismissFallbackHint] = useState(false);
 
@@ -74,6 +78,9 @@ export function TasksWorkspace() {
     setTitle("");
     setContentHtml("");
     setPriority("medium");
+    setDueAt(null);
+    setRemindAt(null);
+    setReminderEnabled(false);
   };
 
   const handleCreateSubmit = async (e?: React.FormEvent) => {
@@ -86,6 +93,9 @@ export function TasksWorkspace() {
         title: cleanTitle,
         content_html: contentHtml,
         priority,
+        due_at: dueAt,
+        remind_at: reminderEnabled ? remindAt : null,
+        reminder_enabled: Boolean(reminderEnabled && remindAt),
       });
       resetCreateForm();
       // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành để thấy ngay việc vừa tạo
@@ -283,9 +293,20 @@ export function TasksWorkspace() {
                   />
                 </div>
 
-                {/* 4. Nút Tạo công việc */}
+                {/* 4. Hạn cần hoàn thành & Đặt lịch nhắc nhở qua Email */}
+                <TaskSchedulePicker
+                  dueAt={dueAt}
+                  remindAt={remindAt}
+                  reminderEnabled={reminderEnabled}
+                  onChangeDueAt={setDueAt}
+                  onChangeRemindAt={setRemindAt}
+                  onChangeReminderEnabled={setReminderEnabled}
+                  disabled={isCreating}
+                />
+
+                {/* 5. Nút Tạo công việc */}
                 <div className="flex items-center gap-2 pt-1">
-                  {(title.trim() || contentHtml) && (
+                  {(title.trim() || contentHtml || dueAt || reminderEnabled) && (
                     <button
                       type="button"
                       disabled={isCreating}

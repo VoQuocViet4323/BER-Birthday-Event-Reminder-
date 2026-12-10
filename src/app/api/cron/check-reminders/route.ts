@@ -28,7 +28,20 @@ import {
   calculateDaysRemaining,
   calculateUpcomingAge,
 } from "@/lib/date-utils";
-import { ReminderItem, generateReminderEmailHtml, formatReminderSubject } from "@/lib/email/template-builder";
+import {
+  ReminderItem,
+  generateReminderEmailHtml,
+  formatReminderSubject,
+  TaskReminderEmailItem,
+  generateTaskReminderEmailHtml,
+  formatTaskReminderSubject,
+} from "@/lib/email/template-builder";
+import {
+  formatTaskDateTime,
+  getTaskDeadlineInfo,
+  isTaskReminderDue,
+  sanitizeTaskHtml,
+} from "@/lib/task-utils";
 import { sendEmail } from "@/lib/email/mailer";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -95,6 +108,33 @@ async function handleCheckReminders(request: Request) {
     const defaultRemindTime = userSetting?.remind_time || "08:00";
     const defaultOffsets: number[] = userSetting?.default_remind_days || [7, 3, 1, 0];
 
+    const rawAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+    const appUrl =
+      rawAppUrl && !rawAppUrl.includes("localhost") && !rawAppUrl.includes("127.0.0.1")
+        ? rawAppUrl.replace(/\/+$/, "")
+        : "https://ber-birthday-event-reminder.vercel.app";
+
+    const targetEmail =
+      userSetting?.custom_reminder_email ||
+      userProfile?.email ||
+      (user.email && !user.email.includes("@ber-app.com") ? user.email : null) ||
+      process.env.SMTP_USER;
+
+    const recipientName =
+      userProfile?.display_name || user.user_metadata?.full_name || "Bạn";
+
+    // 1b. Quét & gửi email nhắc nhở cho các CÔNG VIỆC đến hạn nhắc (chạy độc lập với sự kiện)
+    const taskReminderResult = targetEmail
+      ? await checkAndSendDueTaskReminders(
+          supabase,
+          user.id,
+          targetEmail,
+          recipientName,
+          now,
+          appUrl
+        )
+      : { sent: false, tasks: [] as { id: string; title: string }[] };
+
     // 2. Lấy danh sách sự kiện đang hoạt động của người dùng
     const { data: events, error: eventsError } = await (supabase as any)
       .from("events")
@@ -108,7 +148,12 @@ async function handleCheckReminders(request: Request) {
         success: true,
         checkedAt: currentTimeStr,
         dueCount: 0,
-        message: "Không có sự kiện nào đang được bật.",
+        targetEmail,
+        tasksSent: taskReminderResult.sent,
+        tasks: taskReminderResult.tasks,
+        message: taskReminderResult.sent
+          ? `Đã gửi email nhắc ${taskReminderResult.tasks.length} công việc lúc ${currentTimeStr}.`
+          : "Không có sự kiện nào đang được bật.",
       });
     }
 
@@ -191,17 +236,16 @@ async function handleCheckReminders(request: Request) {
         success: true,
         checkedAt: currentTimeStr,
         dueCount: 0,
-        message: `Đã quét lúc ${currentTimeStr}. Không có sự kiện nào đến giờ thông báo tại phút này (hoặc đã được gửi).`,
+        targetEmail,
+        tasksSent: taskReminderResult.sent,
+        tasks: taskReminderResult.tasks,
+        message: taskReminderResult.sent
+          ? `Đã gửi email nhắc ${taskReminderResult.tasks.length} công việc lúc ${currentTimeStr}!`
+          : `Đã quét lúc ${currentTimeStr}. Không có sự kiện nào đến giờ thông báo tại phút này (hoặc đã được gửi).`,
       });
     }
 
     // 5. Xác định email người nhận hợp lệ
-    let targetEmail =
-      userSetting?.custom_reminder_email ||
-      userProfile?.email ||
-      (user.email && !user.email.includes("@ber-app.com") ? user.email : null) ||
-      process.env.SMTP_USER;
-
     if (!targetEmail) {
       // Rollback lock nếu thiếu email nhận
       await releaseReminderLock(supabase, dueEvents);
@@ -215,11 +259,6 @@ async function handleCheckReminders(request: Request) {
     }
 
     // 6. Tạo nội dung email đẹp mắt
-    const rawAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-    const appUrl =
-      rawAppUrl && !rawAppUrl.includes("localhost") && !rawAppUrl.includes("127.0.0.1")
-        ? rawAppUrl.replace(/\/+$/, "")
-        : "https://ber-birthday-event-reminder.vercel.app";
     const itemsToSend: ReminderItem[] = dueEvents.map((ev) => ({
       id: ev.id,
       name: ev.name,
@@ -232,9 +271,6 @@ async function handleCheckReminders(request: Request) {
       note: ev.note,
       giftIdea: ev.gift_idea,
     }));
-
-    const recipientName =
-      userProfile?.display_name || user.user_metadata?.full_name || "Bạn";
 
     const html = generateReminderEmailHtml({
       userName: recipientName,
@@ -267,6 +303,8 @@ async function handleCheckReminders(request: Request) {
     return NextResponse.json({
       success: true,
       sent: true,
+      tasksSent: taskReminderResult.sent,
+      tasks: taskReminderResult.tasks,
       checkedAt: currentTimeStr,
       targetEmail,
       eventCount: dueEvents.length,
@@ -321,6 +359,31 @@ async function handleGlobalCronCheck(admin: any, currentTimeStr: string, now: Da
         .select("*")
         .eq("user_id", userId)
         .eq("enabled", true);
+
+      // Quét & gửi nhắc công việc cho user này trong chế độ global cron 24/7
+      const globalTargetEmail =
+        setting.custom_reminder_email ||
+        profile?.email ||
+        process.env.SMTP_USER;
+      const rawGlobalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      const globalAppUrl =
+        rawGlobalAppUrl && !rawGlobalAppUrl.includes("localhost") && !rawGlobalAppUrl.includes("127.0.0.1")
+          ? rawGlobalAppUrl.replace(/\/+$/, "")
+          : "https://ber-birthday-event-reminder.vercel.app";
+
+      if (globalTargetEmail) {
+        const taskRes = await checkAndSendDueTaskReminders(
+          admin,
+          userId,
+          globalTargetEmail,
+          profile?.display_name || "Bạn",
+          now,
+          globalAppUrl
+        );
+        if (taskRes.sent) {
+          totalEmailsSent++;
+        }
+      }
 
       if (!events || events.length === 0) continue;
 
@@ -802,5 +865,130 @@ async function releaseReminderLock(client: any, events: any[]) {
         console.warn("Could not release pending reminder lock:", err);
       }
     }
+  }
+}
+
+function formatVietnamDateTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  const timePart = dt.toLocaleTimeString("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const datePart = dt.toLocaleDateString("en-GB", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  return `${timePart} • ${datePart}`;
+}
+
+/**
+ * Quét & gửi email nhắc nhở cho các CÔNG VIỆC chưa hoàn thành đến giờ nhắc (hỗ trợ Catch-up + Atomic Lock chống gửi trùng)
+ */
+async function checkAndSendDueTaskReminders(
+  client: any,
+  userId: string,
+  targetEmail: string,
+  recipientName: string,
+  now: Date,
+  appUrl: string
+): Promise<{ sent: boolean; tasks: { id: string; title: string }[] }> {
+  try {
+    const { data: candidates, error } = await (client as any)
+      .from("tasks")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("status", "in_progress")
+      .eq("reminder_enabled", true)
+      .is("reminder_sent_at", null)
+      .lte("remind_at", now.toISOString());
+
+    // Bỏ qua an toàn nếu bảng tasks hoặc cột nhắc nhở chưa được migrate trên Supabase
+    if (error || !candidates || candidates.length === 0) {
+      return { sent: false, tasks: [] };
+    }
+
+    const dueTasks = candidates.filter((t: any) => isTaskReminderDue(t, now));
+    if (dueTasks.length === 0) {
+      return { sent: false, tasks: [] };
+    }
+
+    // Atomic claim: chỉ chiếm quyền gửi cho các task vẫn còn reminder_sent_at IS NULL
+    const claimedTasks: any[] = [];
+    const sentStamp = now.toISOString();
+
+    for (const task of dueTasks) {
+      const { data: claimed, error: claimErr } = await (client as any)
+        .from("tasks")
+        .update({ reminder_sent_at: sentStamp } as any)
+        .eq("id", task.id)
+        .eq("user_id", userId)
+        .eq("status", "in_progress")
+        .eq("reminder_enabled", true)
+        .is("reminder_sent_at", null)
+        .select("id")
+        .maybeSingle();
+
+      if (!claimErr && claimed?.id) {
+        claimedTasks.push(task);
+      }
+    }
+
+    if (claimedTasks.length === 0) {
+      return { sent: false, tasks: [] };
+    }
+
+    const emailItems: TaskReminderEmailItem[] = claimedTasks.map((t) => {
+      const deadlineInfo = getTaskDeadlineInfo(t, now);
+      return {
+        id: t.id,
+        title: t.title,
+        contentHtml: sanitizeTaskHtml(t.content_html || ""),
+        contentText: t.content_text || "",
+        priority: t.priority || "medium",
+        dueAtFormatted: t.due_at ? formatVietnamDateTime(t.due_at) : null,
+        deadlineBadge: deadlineInfo?.label || null,
+        isOverdue: deadlineInfo?.state === "overdue",
+        remindAtFormatted: t.remind_at ? formatVietnamDateTime(t.remind_at) : null,
+      };
+    });
+
+    const subject = formatTaskReminderSubject(emailItems);
+    const html = generateTaskReminderEmailHtml({
+      userName: recipientName,
+      tasks: emailItems,
+      appUrl,
+      unsubscribeUrl: `${appUrl}/settings`,
+    });
+
+    const sendResult = await sendEmail({
+      to: targetEmail,
+      subject,
+      html,
+    });
+
+    if (!sendResult.success) {
+      // Rollback reminder_sent_at về NULL để chu kỳ tiếp theo thử gửi lại
+      const claimedIds = claimedTasks.map((t) => t.id);
+      await (client as any)
+        .from("tasks")
+        .update({ reminder_sent_at: null } as any)
+        .in("id", claimedIds)
+        .eq("user_id", userId);
+      return { sent: false, tasks: [] };
+    }
+
+    return {
+      sent: true,
+      tasks: claimedTasks.map((t) => ({ id: t.id, title: t.title })),
+    };
+  } catch (err) {
+    console.warn("Task reminder check skipped:", err);
+    return { sent: false, tasks: [] };
   }
 }

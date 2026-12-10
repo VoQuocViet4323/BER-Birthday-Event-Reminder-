@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
 
 /**
- * Hook tự động quét sự kiện mỗi 30 - 60 giây để gửi email đúng giờ (từng phút).
+ * Hook tự động quét sự kiện & công việc mỗi 30 - 60 giây để gửi email đúng giờ (từng phút).
  * Hoạt động ngầm ngay khi người dùng mở ứng dụng trên trình duyệt.
  */
 export function useAutoReminderScheduler() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const lastCheckedMinuteRef = useRef<string>("");
   const isCheckingRef = useRef<boolean>(false);
 
@@ -49,6 +51,16 @@ export function useAutoReminderScheduler() {
             duration: 9000,
           });
         }
+
+        if (data.tasksSent && Array.isArray(data.tasks) && data.tasks.length > 0) {
+          queryClient.invalidateQueries({ queryKey: ["tasks"] });
+          toast({
+            title: `📋 Đã gửi email nhắc ${data.tasks.length} công việc!`,
+            description: `Đã gửi thông báo (${data.tasks.map((t: any) => t.title).join(", ")}) tới ${data.targetEmail}`,
+            variant: "success",
+            duration: 9000,
+          });
+        }
       } catch (err) {
         // Lỗi mạng hoặc server bận, bỏ qua chờ chu kỳ tiếp theo
       } finally {
@@ -79,5 +91,5 @@ export function useAutoReminderScheduler() {
       clearInterval(interval);
       window.removeEventListener("trigger-reminder-check", handleManualTrigger);
     };
-  }, [toast]);
+  }, [toast, queryClient]);
 }
