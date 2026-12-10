@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   Check,
@@ -35,8 +34,6 @@ export function TaskCard({
   onEdit,
   onDelete,
 }: TaskCardProps) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
   const isCompleted = task.status === "completed";
   const priorityMeta = TASK_PRIORITY_META[task.priority] || TASK_PRIORITY_META.medium;
   const safeHtml = sanitizeTaskHtml(task.content_html || "");
@@ -128,51 +125,24 @@ export function TaskCard({
 
             {/* Cụm nút thao tác bên phải (Sửa / Xóa) */}
             <div className="flex items-center gap-1 shrink-0">
-              {!confirmDelete ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onEdit(task)}
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
-                    title="Chỉnh sửa công việc"
-                    aria-label="Chỉnh sửa công việc"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(true)}
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
-                    title="Xóa công việc"
-                    aria-label="Xóa công việc"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex items-center gap-1 bg-rose-500/10 border border-rose-500/25 rounded-xl p-0.5 pl-2">
-                  <span className="text-[11px] font-bold text-rose-500 whitespace-nowrap">
-                    Xóa?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      onDelete(task);
-                    }}
-                    className="px-2 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                  >
-                    Có
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="px-2 py-1 rounded-lg bg-card hover:bg-secondary text-muted-foreground text-[11px] font-semibold transition-colors cursor-pointer"
-                  >
-                    Hủy
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => onEdit(task)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                title="Chỉnh sửa công việc"
+                aria-label="Chỉnh sửa công việc"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(task)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                title="Xóa công việc"
+                aria-label="Xóa công việc"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 

@@ -20,6 +20,7 @@ import { filterAndSortTasks, TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskCard } from "./task-card";
 import { EditTaskModal } from "./edit-task-modal";
+import { DeleteTaskModal } from "./delete-task-modal";
 import { cn } from "@/lib/utils";
 
 export function TasksWorkspace() {
@@ -44,8 +45,10 @@ export function TasksWorkspace() {
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
   const [dismissFallbackHint, setDismissFallbackHint] = useState(false);
 
-  // Công việc đang mở trong Panel Chỉnh sửa riêng (Modal)
+  // Công việc đang mở trong Panel Chỉnh sửa / Modal Xác nhận xóa
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // Trạng thái Tab & bộ lọc danh sách công việc
   const [activeTab, setActiveTab] = useState<TaskTab>("in_progress");
@@ -98,11 +101,20 @@ export function TasksWorkspace() {
     setEditingTask(task);
   };
 
-  const handleDeleteTask = async (task: TaskItem) => {
-    if (editingTask?.id === task.id) {
-      setEditingTask(null);
+  const handleRequestDeleteTask = (task: TaskItem) => {
+    setDeletingTask(task);
+  };
+
+  const handleConfirmDeleteTask = async (task: TaskItem) => {
+    setIsConfirmingDelete(true);
+    try {
+      if (editingTask?.id === task.id) {
+        setEditingTask(null);
+      }
+      await deleteTask(task);
+    } finally {
+      setIsConfirmingDelete(false);
     }
-    await deleteTask(task);
   };
 
   return (
@@ -495,7 +507,7 @@ export function TasksWorkspace() {
                     isEditing={editingTask?.id === task.id}
                     onToggleComplete={(t) => toggleTaskComplete(t)}
                     onEdit={handleStartEdit}
-                    onDelete={handleDeleteTask}
+                    onDelete={handleRequestDeleteTask}
                   />
                 ))}
               </AnimatePresence>
@@ -509,6 +521,14 @@ export function TasksWorkspace() {
         isSaving={isUpdating}
         onClose={() => setEditingTask(null)}
         onSave={updateTask}
+      />
+
+      {/* Modal Xác nhận xóa công việc hiện đại */}
+      <DeleteTaskModal
+        task={deletingTask}
+        isDeleting={isConfirmingDelete}
+        onClose={() => setDeletingTask(null)}
+        onConfirm={handleConfirmDeleteTask}
       />
     </div>
   );
