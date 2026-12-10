@@ -129,12 +129,18 @@ export function TaskSchedulePicker({
           )}
         </div>
 
-        <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+        <div
+          onClick={(e) => {
+            const input = e.currentTarget.querySelector("input");
+            if (input && e.target !== input) input.focus();
+          }}
+          className="w-full min-w-0 h-10 px-3 flex items-center overflow-hidden rounded-xl border border-border/80 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all cursor-text"
+        >
           <input
             type="datetime-local"
             value={dueLocal}
             onChange={(e) => onChangeDueAt(fromDateTimeLocalValue(e.target.value))}
-            className="block w-full min-w-0 max-w-full box-border appearance-none h-10 px-3 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+            className="w-full min-w-0 max-w-full box-border appearance-none p-0 m-0 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground leading-normal [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:m-0"
             aria-label="Chọn ngày giờ hạn hoàn thành"
           />
         </div>
@@ -254,12 +260,18 @@ export function TaskSchedulePicker({
                 <Mail className="w-3 h-3 text-primary" />
                 <span>Thời điểm gửi email nhắc:</span>
               </span>
-              <div className="w-full min-w-0 overflow-hidden rounded-xl border border-primary/35 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+              <div
+                onClick={(e) => {
+                  const input = e.currentTarget.querySelector("input");
+                  if (input && e.target !== input) input.focus();
+                }}
+                className="w-full min-w-0 h-10 px-3 flex items-center overflow-hidden rounded-xl border border-primary/35 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all cursor-text"
+              >
                 <input
                   type="datetime-local"
                   value={remindLocal}
                   onChange={(e) => onChangeRemindAt(fromDateTimeLocalValue(e.target.value))}
-                  className="block w-full min-w-0 max-w-full box-border appearance-none h-10 px-3 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+                  className="w-full min-w-0 max-w-full box-border appearance-none p-0 m-0 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground leading-normal [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:m-0"
                   aria-label="Chọn ngày giờ gửi email nhắc nhở"
                 />
               </div>
