@@ -12,7 +12,9 @@ import { CreateTaskInput, TaskItem, UpdateTaskInput } from "@/types/tasks";
 import {
   computeNextTaskToggleState,
   extractPlainTextFromHtml,
+  isTrashTaskExpired,
   sanitizeTaskHtml,
+  TRASH_RETENTION_DAYS,
 } from "@/lib/task-utils";
 import { useToast } from "@/components/ui/toast";
 
@@ -66,7 +68,8 @@ function isMissingTasksColumnError(err: any): boolean {
     msg.includes("due_at") ||
     msg.includes("remind_at") ||
     msg.includes("reminder_enabled") ||
-    msg.includes("reminder_sent_at")
+    msg.includes("reminder_sent_at") ||
+    msg.includes("deleted_at")
   );
 }
 
@@ -130,9 +133,33 @@ export function useTasks() {
     enabled: authResolved,
     staleTime: 30_000,
     queryFn: async () => {
+      const now = new Date();
+      const pruneLocal = (items: TaskItem[]) => {
+        const alive = items.filter((t) => !isTrashTaskExpired(t.deleted_at, now));
+        if (alive.length !== items.length) {
+          writeLocalTasks(currentUserId, alive);
+        }
+        return alive;
+      };
+
       if (!isSupabaseConfigured() || !currentUserId) {
         setUsingLocalFallback(true);
-        return readLocalTasks(currentUserId);
+        return pruneLocal(readLocalTasks(currentUserId));
+      }
+
+      // Tự động dọn các công việc đã nằm trong Thùng rác quá 30 ngày trên DB
+      try {
+        const cutoffIso = new Date(
+          now.getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60_000
+        ).toISOString();
+        await (supabase as any)
+          .from("tasks")
+          .delete()
+          .eq("user_id", currentUserId)
+          .not("deleted_at", "is", null)
+          .lte("deleted_at", cutoffIso);
+      } catch {
+        // Bỏ qua an toàn nếu cột deleted_at chưa được migrate
       }
 
       const { data, error } = await (supabase as any)
@@ -144,13 +171,15 @@ export function useTasks() {
       if (error) {
         if (isMissingTasksTableError(error)) {
           setUsingLocalFallback(true);
-          return readLocalTasks(currentUserId);
+          return pruneLocal(readLocalTasks(currentUserId));
         }
         throw error;
       }
 
       setUsingLocalFallback(false);
-      const list = (data || []) as TaskItem[];
+      const list = ((data || []) as TaskItem[]).filter(
+        (t) => !isTrashTaskExpired(t.deleted_at, now)
+      );
       writeLocalTasks(currentUserId, list);
       return list;
     },
@@ -472,12 +501,170 @@ export function useTasks() {
     },
   });
 
-  // 4. Xóa công việc (Optimistic + Hoàn tác 5s)
-  const deleteTaskMutation = useMutation({
+  // 4. Xóa TẠM THỜI vào Thùng rác (lưu 30 ngày rồi tự động xóa vĩnh viễn trên DB) + Hoàn tác 5s
+  const softDeleteTaskMutation = useMutation({
+    mutationFn: async (task: TaskItem): Promise<TaskItem> => {
+      const nowIso = new Date().toISOString();
+      const trashed: TaskItem = {
+        ...task,
+        deleted_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
+        const currentList = readLocalTasks(currentUserId).map((t) =>
+          t.id === task.id ? trashed : t
+        );
+        writeLocalTasks(currentUserId, currentList);
+        return trashed;
+      }
+
+      const { data, error } = await (supabase as any)
+        .from("tasks")
+        .update({ deleted_at: nowIso, updated_at: nowIso } as any)
+        .eq("id", task.id)
+        .eq("user_id", currentUserId)
+        .select("*")
+        .single();
+
+      if (error) {
+        if (isMissingTasksColumnError(error)) {
+          throw new Error(
+            "Vui lòng chạy file SQL 20261210_028_tasks_soft_delete_trash.sql trên Supabase để bật Thùng rác 30 ngày."
+          );
+        }
+        if (isMissingTasksTableError(error)) {
+          setUsingLocalFallback(true);
+          const currentList = readLocalTasks(currentUserId).map((t) =>
+            t.id === task.id ? trashed : t
+          );
+          writeLocalTasks(currentUserId, currentList);
+          return trashed;
+        }
+        throw error;
+      }
+
+      return data as TaskItem;
+    },
+    onMutate: async (task) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<TaskItem[]>(queryKey) || [];
+      const nowIso = new Date().toISOString();
+      const next = prev.map((t) =>
+        t.id === task.id ? { ...t, deleted_at: nowIso, updated_at: nowIso } : t
+      );
+      queryClient.setQueryData<TaskItem[]>(queryKey, next);
+      writeLocalTasks(currentUserId, next);
+      return { prev };
+    },
+    onSuccess: (trashedTask) => {
+      queryClient.setQueryData<TaskItem[]>(queryKey, (old = []) => {
+        const next = old.map((t) => (t.id === trashedTask.id ? trashedTask : t));
+        writeLocalTasks(currentUserId, next);
+        return next;
+      });
+      toast({
+        title: `Đã chuyển vào Thùng rác (tự xóa sau ${TRASH_RETENTION_DAYS} ngày)`,
+        variant: "default",
+        duration: 5000,
+        action: {
+          label: "Hoàn tác",
+          onClick: async () => {
+            try {
+              await restoreTaskMutation.mutateAsync(trashedTask);
+            } catch {}
+          },
+        },
+      });
+    },
+    onError: (err: any, _task, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+        writeLocalTasks(currentUserId, context.prev);
+      }
+      toast({
+        title: err?.message || "Không thể chuyển công việc vào Thùng rác",
+        variant: "error",
+      });
+    },
+  });
+
+  // 5. Khôi phục công việc từ Thùng rác về lại trạng thái trước đó
+  const restoreTaskMutation = useMutation({
+    mutationFn: async (task: TaskItem): Promise<TaskItem> => {
+      const nowIso = new Date().toISOString();
+      const restored: TaskItem = {
+        ...task,
+        deleted_at: null,
+        updated_at: nowIso,
+      };
+
+      if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
+        const currentList = readLocalTasks(currentUserId).map((t) =>
+          t.id === task.id ? restored : t
+        );
+        writeLocalTasks(currentUserId, currentList);
+        return restored;
+      }
+
+      const { data, error } = await (supabase as any)
+        .from("tasks")
+        .update({ deleted_at: null, updated_at: nowIso } as any)
+        .eq("id", task.id)
+        .eq("user_id", currentUserId)
+        .select("*")
+        .single();
+
+      if (error) {
+        if (isMissingTasksTableError(error)) {
+          setUsingLocalFallback(true);
+          const currentList = readLocalTasks(currentUserId).map((t) =>
+            t.id === task.id ? restored : t
+          );
+          writeLocalTasks(currentUserId, currentList);
+          return restored;
+        }
+        throw error;
+      }
+
+      return data as TaskItem;
+    },
+    onMutate: async (task) => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<TaskItem[]>(queryKey) || [];
+      const next = prev.map((t) =>
+        t.id === task.id ? { ...t, deleted_at: null, updated_at: new Date().toISOString() } : t
+      );
+      queryClient.setQueryData<TaskItem[]>(queryKey, next);
+      writeLocalTasks(currentUserId, next);
+      return { prev };
+    },
+    onSuccess: (restored) => {
+      queryClient.setQueryData<TaskItem[]>(queryKey, (old = []) => {
+        const next = old.map((t) => (t.id === restored.id ? restored : t));
+        writeLocalTasks(currentUserId, next);
+        return next;
+      });
+      toast({ title: "Đã khôi phục công việc từ Thùng rác", variant: "success" });
+    },
+    onError: (err: any, _task, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+        writeLocalTasks(currentUserId, context.prev);
+      }
+      toast({
+        title: err?.message || "Không thể khôi phục công việc",
+        variant: "error",
+      });
+    },
+  });
+
+  // 6. Xóa VĨNH VIỄN 1 công việc khỏi cơ sở dữ liệu (từ Thùng rác)
+  const permanentlyDeleteTaskMutation = useMutation({
     mutationFn: async (task: TaskItem) => {
       if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
-        const currentList = readLocalTasks(currentUserId).filter((t) => t.id !== task.id);
-        writeLocalTasks(currentUserId, currentList);
+        const next = readLocalTasks(currentUserId).filter((t) => t.id !== task.id);
+        writeLocalTasks(currentUserId, next);
         return task;
       }
 
@@ -500,48 +687,8 @@ export function useTasks() {
       writeLocalTasks(currentUserId, next);
       return { prev };
     },
-    onSuccess: (deletedTask) => {
-      toast({
-        title: "Đã xóa công việc",
-        variant: "default",
-        duration: 5000,
-        action: {
-          label: "Hoàn tác",
-          onClick: async () => {
-            try {
-              if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
-                queryClient.setQueryData<TaskItem[]>(queryKey, (old = []) => {
-                  const next = [deletedTask, ...old.filter((t) => t.id !== deletedTask.id)];
-                  writeLocalTasks(currentUserId, next);
-                  return next;
-                });
-                return;
-              }
-              const { data, error } = await (supabase as any)
-                .from("tasks")
-                .insert({
-                  user_id: currentUserId,
-                  title: deletedTask.title,
-                  content_html: deletedTask.content_html,
-                  content_text: deletedTask.content_text,
-                  status: deletedTask.status,
-                  priority: deletedTask.priority,
-                  created_at: deletedTask.created_at,
-                  completed_at: deletedTask.completed_at,
-                } as any)
-                .select("*")
-                .single();
-              if (!error && data) {
-                queryClient.setQueryData<TaskItem[]>(queryKey, (old = []) => {
-                  const next = [data as TaskItem, ...old.filter((t) => t.id !== (data as TaskItem).id)];
-                  writeLocalTasks(currentUserId, next);
-                  return next;
-                });
-              }
-            } catch {}
-          },
-        },
-      });
+    onSuccess: () => {
+      toast({ title: "Đã xóa vĩnh viễn công việc", variant: "default" });
     },
     onError: (err: any, _task, context) => {
       if (context?.prev) {
@@ -549,27 +696,78 @@ export function useTasks() {
         writeLocalTasks(currentUserId, context.prev);
       }
       toast({
-        title: err?.message || "Không thể xóa công việc",
+        title: err?.message || "Không thể xóa vĩnh viễn công việc",
         variant: "error",
       });
     },
   });
 
+  // 7. Dọn sạch toàn bộ Thùng rác ngay lập tức
+  const emptyTrashMutation = useMutation({
+    mutationFn: async () => {
+      if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
+        const next = readLocalTasks(currentUserId).filter((t) => !t.deleted_at);
+        writeLocalTasks(currentUserId, next);
+        return;
+      }
+
+      const { error } = await (supabase as any)
+        .from("tasks")
+        .delete()
+        .eq("user_id", currentUserId)
+        .not("deleted_at", "is", null);
+
+      if (error && !isMissingTasksTableError(error) && !isMissingTasksColumnError(error)) {
+        throw error;
+      }
+    },
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey });
+      const prev = queryClient.getQueryData<TaskItem[]>(queryKey) || [];
+      const next = prev.filter((t) => !t.deleted_at);
+      queryClient.setQueryData<TaskItem[]>(queryKey, next);
+      writeLocalTasks(currentUserId, next);
+      return { prev };
+    },
+    onSuccess: () => {
+      toast({ title: "Đã dọn sạch Thùng rác", variant: "success" });
+    },
+    onError: (err: any, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(queryKey, context.prev);
+        writeLocalTasks(currentUserId, context.prev);
+      }
+      toast({
+        title: err?.message || "Không thể dọn sạch Thùng rác",
+        variant: "error",
+      });
+    },
+  });
+
+  const activeTasks = useMemo(() => tasks.filter((t) => !t.deleted_at), [tasks]);
+
   const inProgressCount = useMemo(
-    () => tasks.filter((t) => t.status === "in_progress").length,
-    [tasks]
+    () => activeTasks.filter((t) => t.status === "in_progress").length,
+    [activeTasks]
   );
 
   const completedCount = useMemo(
-    () => tasks.filter((t) => t.status === "completed").length,
+    () => activeTasks.filter((t) => t.status === "completed").length,
+    [activeTasks]
+  );
+
+  const trashCount = useMemo(
+    () => tasks.filter((t) => Boolean(t.deleted_at)).length,
     [tasks]
   );
 
   // Luôn bọc arrow function chuẩn theo AI_DEBUG.md Case 04
   return {
     tasks,
+    activeCount: activeTasks.length,
     inProgressCount,
     completedCount,
+    trashCount,
     isLoading: !authResolved || isLoading,
     usingLocalFallback,
     createTask: (input: CreateTaskInput) => createTaskMutation.mutateAsync(input),
@@ -578,6 +776,10 @@ export function useTasks() {
       updateTaskMutation.mutateAsync({ id, input }),
     isUpdating: updateTaskMutation.isPending,
     toggleTaskComplete: (task: TaskItem) => toggleCompleteMutation.mutateAsync(task),
-    deleteTask: (task: TaskItem) => deleteTaskMutation.mutateAsync(task),
+    deleteTask: (task: TaskItem) => softDeleteTaskMutation.mutateAsync(task),
+    restoreTask: (task: TaskItem) => restoreTaskMutation.mutateAsync(task),
+    permanentlyDeleteTask: (task: TaskItem) =>
+      permanentlyDeleteTaskMutation.mutateAsync(task),
+    emptyTrash: () => emptyTrashMutation.mutateAsync(),
   };
 }

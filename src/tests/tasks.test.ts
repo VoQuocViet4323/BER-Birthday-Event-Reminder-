@@ -11,6 +11,9 @@ import {
   isTaskReminderDue,
   toDateTimeLocalValue,
   fromDateTimeLocalValue,
+  TRASH_RETENTION_DAYS,
+  isTrashTaskExpired,
+  getTrashRemainingDays,
 } from "../lib/task-utils";
 import {
   formatTaskReminderSubject,
@@ -297,6 +300,106 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       expect(html).toContain("17:00 • 10/12/2026");
       expect(html).toContain("Còn 2 giờ");
       expect(html).toContain("/tasks");
+    });
+  });
+
+  describe("Soft Delete (Thùng rác 30 ngày)", () => {
+    it("isTrashTaskExpired kiểm tra đúng mốc 30 ngày tự xóa vĩnh viễn", () => {
+      const now = new Date("2026-12-31T10:00:00.000Z");
+
+      // Chưa bị xóa -> FALSE
+      expect(isTrashTaskExpired(null, now)).toBe(false);
+      expect(isTrashTaskExpired(undefined, now)).toBe(false);
+
+      // Xóa được 29 ngày -> vẫn còn hạn -> FALSE
+      expect(isTrashTaskExpired("2026-12-02T10:00:00.000Z", now)).toBe(false);
+
+      // Xóa đúng 30 ngày -> hết hạn -> TRUE
+      expect(isTrashTaskExpired("2026-12-01T10:00:00.000Z", now)).toBe(true);
+
+      // Xóa 35 ngày -> hết hạn -> TRUE
+      expect(isTrashTaskExpired("2026-11-26T10:00:00.000Z", now)).toBe(true);
+    });
+
+    it("getTrashRemainingDays tính chính xác số ngày còn lại trong Thùng rác (0..30)", () => {
+      const now = new Date("2026-12-31T10:00:00.000Z");
+      expect(TRASH_RETENTION_DAYS).toBe(30);
+
+      // Vừa xóa xong -> còn 30 ngày
+      expect(getTrashRemainingDays("2026-12-31T10:00:00.000Z", now)).toBe(30);
+
+      // Đã xóa 20 ngày -> còn 10 ngày
+      expect(getTrashRemainingDays("2026-12-11T10:00:00.000Z", now)).toBe(10);
+
+      // Đã xóa 29 ngày 12 giờ -> còn 1 ngày (ceil)
+      expect(getTrashRemainingDays("2026-12-01T22:00:00.000Z", now)).toBe(1);
+
+      // Đã quá 30 ngày -> 0 ngày
+      expect(getTrashRemainingDays("2026-11-25T10:00:00.000Z", now)).toBe(0);
+    });
+
+    it("filterAndSortTasks loại bỏ việc đã xóa tạm khỏi tab chính và chỉ hiện việc còn hạn ở tab Thùng rác", () => {
+      const now = new Date("2026-12-31T10:00:00.000Z");
+      const activeTask = makeTask({
+        id: "active",
+        status: "in_progress",
+        deleted_at: null,
+      });
+      const doneTask = makeTask({
+        id: "done",
+        status: "completed",
+        completed_at: "2026-12-30T10:00:00.000Z",
+        deleted_at: null,
+      });
+      const trashedRecent = makeTask({
+        id: "trash-recent",
+        status: "in_progress",
+        deleted_at: "2026-12-30T10:00:00.000Z",
+      });
+      const trashedOlder = makeTask({
+        id: "trash-older",
+        status: "completed",
+        deleted_at: "2026-12-15T10:00:00.000Z",
+      });
+      const trashedExpired = makeTask({
+        id: "trash-expired",
+        status: "in_progress",
+        deleted_at: "2026-11-20T10:00:00.000Z",
+      });
+
+      const list = [activeTask, doneTask, trashedRecent, trashedOlder, trashedExpired];
+
+      expect(filterAndSortTasks(list, { tab: "in_progress", now }).map((t) => t.id)).toEqual([
+        "active",
+      ]);
+      expect(filterAndSortTasks(list, { tab: "completed", now }).map((t) => t.id)).toEqual([
+        "done",
+      ]);
+      expect(filterAndSortTasks(list, { tab: "all", now }).map((t) => t.id)).toEqual([
+        "active",
+        "done",
+      ]);
+      // Tab Thùng rác: mới xóa lên đầu, loại bỏ bản ghi đã quá 30 ngày
+      expect(filterAndSortTasks(list, { tab: "trash", now }).map((t) => t.id)).toEqual([
+        "trash-recent",
+        "trash-older",
+      ]);
+    });
+
+    it("isTaskReminderDue luôn trả về FALSE nếu công việc đang nằm trong Thùng rác", () => {
+      const now = new Date("2026-12-31T10:00:00.000Z");
+      expect(
+        isTaskReminderDue(
+          {
+            status: "in_progress",
+            reminder_enabled: true,
+            remind_at: "2026-12-31T09:00:00.000Z",
+            reminder_sent_at: null,
+            deleted_at: "2026-12-30T10:00:00.000Z",
+          },
+          now
+        )
+      ).toBe(false);
     });
   });
 });

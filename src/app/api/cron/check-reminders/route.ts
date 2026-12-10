@@ -899,6 +899,19 @@ async function checkAndSendDueTaskReminders(
   appUrl: string
 ): Promise<{ sent: boolean; tasks: { id: string; title: string }[] }> {
   try {
+    // Tự động dọn dẹp công việc trong Thùng rác quá 30 ngày ngay trong chu kỳ cron
+    try {
+      const cutoffIso = new Date(now.getTime() - 30 * 24 * 60 * 60_000).toISOString();
+      await (client as any)
+        .from("tasks")
+        .delete()
+        .eq("user_id", userId)
+        .not("deleted_at", "is", null)
+        .lte("deleted_at", cutoffIso);
+    } catch {
+      // Bỏ qua nếu cột deleted_at chưa được migrate
+    }
+
     const { data: candidates, error } = await (client as any)
       .from("tasks")
       .select("*")
@@ -913,6 +926,7 @@ async function checkAndSendDueTaskReminders(
       return { sent: false, tasks: [] };
     }
 
+    // isTaskReminderDue tự động lọc bỏ các công việc có deleted_at (đã xóa tạm thời)
     const dueTasks = candidates.filter((t: any) => isTaskReminderDue(t, now));
     if (dueTasks.length === 0) {
       return { sent: false, tasks: [] };

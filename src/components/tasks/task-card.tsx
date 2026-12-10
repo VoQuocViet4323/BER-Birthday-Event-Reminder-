@@ -19,6 +19,7 @@ import {
   formatTaskDateTime,
   formatTaskDuration,
   getTaskDeadlineInfo,
+  getTrashRemainingDays,
   sanitizeTaskHtml,
   TASK_PRIORITY_META,
 } from "@/lib/task-utils";
@@ -30,6 +31,8 @@ interface TaskCardProps {
   onToggleComplete: (task: TaskItem) => void;
   onEdit: (task: TaskItem) => void;
   onDelete: (task: TaskItem) => void;
+  onRestore?: (task: TaskItem) => void;
+  onPermanentDelete?: (task: TaskItem) => void;
 }
 
 export function TaskCard({
@@ -38,16 +41,21 @@ export function TaskCard({
   onToggleComplete,
   onEdit,
   onDelete,
+  onRestore,
+  onPermanentDelete,
 }: TaskCardProps) {
+  const isTrashed = Boolean(task.deleted_at);
   const isCompleted = task.status === "completed";
   const priorityMeta = TASK_PRIORITY_META[task.priority] || TASK_PRIORITY_META.medium;
   const safeHtml = sanitizeTaskHtml(task.content_html || "");
   const createdLabel = formatTaskDateTime(task.created_at);
   const completedLabel = formatTaskDateTime(task.completed_at);
+  const deletedLabel = formatTaskDateTime(task.deleted_at);
+  const trashDaysLeft = isTrashed ? getTrashRemainingDays(task.deleted_at) : 0;
   const dueLabel = formatTaskDateTime(task.due_at);
   const remindLabel = formatTaskDateTime(task.remind_at);
   const reminderSentLabel = formatTaskDateTime(task.reminder_sent_at);
-  const deadlineInfo = getTaskDeadlineInfo(task);
+  const deadlineInfo = isTrashed ? null : getTaskDeadlineInfo(task);
   const durationLabel = isCompleted
     ? formatTaskDuration(task.created_at, task.completed_at)
     : "";
@@ -61,41 +69,49 @@ export function TaskCard({
       transition={{ duration: 0.18 }}
       className={cn(
         "group relative rounded-2xl border p-4 transition-all",
-        isEditing
-          ? "bg-primary/[0.06] border-primary/60 ring-2 ring-primary/20 shadow-sm"
-          : isCompleted
-            ? "bg-card/70 border-emerald-500/25 hover:border-emerald-500/45"
-            : "bg-card border-border/80 hover:border-primary/40 shadow-xs hover:shadow-sm"
+        isTrashed
+          ? "bg-card/65 border-border/70 opacity-95 hover:border-rose-500/35"
+          : isEditing
+            ? "bg-primary/[0.06] border-primary/60 ring-2 ring-primary/20 shadow-sm"
+            : isCompleted
+              ? "bg-card/70 border-emerald-500/25 hover:border-emerald-500/45"
+              : "bg-card border-border/80 hover:border-primary/40 shadow-xs hover:shadow-sm"
       )}
     >
       <div className="flex items-start gap-3.5">
-        {/* Nút Tích Xanh hoàn thành / hoàn tác */}
-        <button
-          type="button"
-          onClick={() => onToggleComplete(task)}
-          className={cn(
-            "mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-all active:scale-90 cursor-pointer touch-manipulation group/check",
-            isCompleted
-              ? "bg-emerald-500 border-emerald-500 text-white shadow-sm ring-4 ring-emerald-500/15 hover:bg-emerald-600 hover:border-emerald-600"
-              : "border-border/90 bg-background hover:border-emerald-500 hover:bg-emerald-500/10"
-          )}
-          title={
-            isCompleted
-              ? "Bấm để chuyển lại sang Công việc đang làm"
-              : "Bấm tích xanh để hoàn thành công việc"
-          }
-          aria-label={isCompleted ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"}
-          aria-pressed={isCompleted}
-        >
-          <Check
+        {/* Bên trái: Nút Tích Xanh (công việc hoạt động) hoặc Icon Thùng rác (khi đã xóa tạm) */}
+        {isTrashed ? (
+          <div className="mt-0.5 w-7 h-7 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-500 flex items-center justify-center shrink-0">
+            <Trash2 className="w-3.5 h-3.5" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onToggleComplete(task)}
             className={cn(
-              "w-4 h-4 stroke-[3] transition-all",
+              "mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-all active:scale-90 cursor-pointer touch-manipulation group/check",
               isCompleted
-                ? "text-white scale-100"
-                : "text-emerald-500/35 group-hover/check:text-emerald-500 group-hover/check:scale-110"
+                ? "bg-emerald-500 border-emerald-500 text-white shadow-sm ring-4 ring-emerald-500/15 hover:bg-emerald-600 hover:border-emerald-600"
+                : "border-border/90 bg-background hover:border-emerald-500 hover:bg-emerald-500/10"
             )}
-          />
-        </button>
+            title={
+              isCompleted
+                ? "Bấm để chuyển lại sang Công việc đang làm"
+                : "Bấm tích xanh để hoàn thành công việc"
+            }
+            aria-label={isCompleted ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"}
+            aria-pressed={isCompleted}
+          >
+            <Check
+              className={cn(
+                "w-4 h-4 stroke-[3] transition-all",
+                isCompleted
+                  ? "text-white scale-100"
+                  : "text-emerald-500/35 group-hover/check:text-emerald-500 group-hover/check:scale-110"
+              )}
+            />
+          </button>
+        )}
 
         {/* Nội dung chính của công việc */}
         <div className="flex-1 min-w-0 space-y-2">
@@ -132,27 +148,29 @@ export function TaskCard({
               </div>
             </div>
 
-            {/* Cụm nút thao tác bên phải (Sửa / Xóa) */}
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => onEdit(task)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
-                title="Chỉnh sửa công việc"
-                aria-label="Chỉnh sửa công việc"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(task)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
-                title="Xóa công việc"
-                aria-label="Xóa công việc"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {/* Cụm nút thao tác bên phải */}
+            {!isTrashed && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onEdit(task)}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                  title="Chỉnh sửa công việc"
+                  aria-label="Chỉnh sửa công việc"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDelete(task)}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                  title="Chuyển vào Thùng rác"
+                  aria-label="Chuyển vào Thùng rác"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Nội dung chi tiết Rich Text (giữ nguyên đậm, nghiêng, gạch chân, màu chữ, danh sách) */}
@@ -223,7 +241,55 @@ export function TaskCard({
             </div>
           )}
 
-          {/* Thanh thông tin thời gian tạo & thời gian hoàn thành rõ ràng */}
+          {/* Thanh thông tin thời gian & nút hành động ở chân thẻ */}
+          {isTrashed ? (
+            <div className="pt-2 flex items-center justify-between gap-2 flex-wrap border-t border-border/40 text-[11px]">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className="inline-flex items-center gap-1 text-muted-foreground"
+                  suppressHydrationWarning
+                >
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>Đã xóa lúc: {deletedLabel}</span>
+                </span>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border",
+                    trashDaysLeft <= 3
+                      ? "bg-rose-500/15 border-rose-500/30 text-rose-500"
+                      : "bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-400"
+                  )}
+                >
+                  {trashDaysLeft <= 0
+                    ? "Sắp tự động xóa vĩnh viễn"
+                    : `Còn ${trashDaysLeft} ngày tự xóa vĩnh viễn`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {onRestore && (
+                  <button
+                    type="button"
+                    onClick={() => onRestore(task)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary text-primary hover:text-white border border-primary/25 hover:border-primary text-[11px] font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Khôi phục</span>
+                  </button>
+                )}
+                {onPermanentDelete && (
+                  <button
+                    type="button"
+                    onClick={() => onPermanentDelete(task)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white border border-rose-500/25 hover:border-rose-500 text-[11px] font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Xóa vĩnh viễn</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
           <div className="pt-1.5 flex items-center justify-between gap-2 flex-wrap border-t border-border/40 text-[11px]">
             <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
               {/* Thời gian tạo */}
@@ -292,6 +358,7 @@ export function TaskCard({
               )}
             </button>
           </div>
+          )}
         </div>
       </div>
     </motion.article>

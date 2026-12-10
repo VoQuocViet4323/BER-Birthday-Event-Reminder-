@@ -206,6 +206,38 @@ export function computeNextTaskToggleState(
   };
 }
 
+export const TRASH_RETENTION_DAYS = 30;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60_000;
+
+/**
+ * Kiểm tra công việc trong Thùng rác đã quá hạn 30 ngày cần xóa vĩnh viễn hay chưa
+ */
+export function isTrashTaskExpired(
+  deletedAt: string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!deletedAt) return false;
+  const deletedMs = new Date(deletedAt).getTime();
+  if (Number.isNaN(deletedMs)) return false;
+  return now.getTime() - deletedMs >= TRASH_RETENTION_MS;
+}
+
+/**
+ * Tính số ngày còn lại trước khi công việc trong Thùng rác bị xóa vĩnh viễn (0 - 30 ngày)
+ */
+export function getTrashRemainingDays(
+  deletedAt: string | null | undefined,
+  now: Date = new Date()
+): number {
+  if (!deletedAt) return TRASH_RETENTION_DAYS;
+  const deletedMs = new Date(deletedAt).getTime();
+  if (Number.isNaN(deletedMs)) return TRASH_RETENTION_DAYS;
+  const expireAtMs = deletedMs + TRASH_RETENTION_MS;
+  const remainingMs = expireAtMs - now.getTime();
+  if (remainingMs <= 0) return 0;
+  return Math.min(TRASH_RETENTION_DAYS, Math.ceil(remainingMs / (24 * 60 * 60_000)));
+}
+
 /**
  * Lọc và sắp xếp danh sách công việc theo Tab, từ khóa và mức độ ưu tiên
  */
@@ -215,14 +247,26 @@ export function filterAndSortTasks(
     tab: TaskTab;
     query?: string;
     priority?: TaskPriority | "all";
+    now?: Date;
   }
 ): TaskItem[] {
   const cleanQuery = (options.query || "").trim().toLowerCase();
   const priorityFilter = options.priority || "all";
+  const now = options.now || new Date();
 
   const filtered = tasks.filter((item) => {
-    if (options.tab === "in_progress" && item.status !== "in_progress") return false;
-    if (options.tab === "completed" && item.status !== "completed") return false;
+    const isTrashed = Boolean(item.deleted_at);
+
+    if (options.tab === "trash") {
+      if (!isTrashed) return false;
+      if (isTrashTaskExpired(item.deleted_at, now)) return false;
+    } else {
+      // Các tab hoạt động (Đang làm / Đã hoàn thành / Tất cả) luôn loại trừ công việc trong Thùng rác
+      if (isTrashed) return false;
+      if (options.tab === "in_progress" && item.status !== "in_progress") return false;
+      if (options.tab === "completed" && item.status !== "completed") return false;
+    }
+
     if (priorityFilter !== "all" && item.priority !== priorityFilter) return false;
     if (cleanQuery) {
       const inTitle = item.title.toLowerCase().includes(cleanQuery);
@@ -235,6 +279,11 @@ export function filterAndSortTasks(
   });
 
   return [...filtered].sort((a, b) => {
+    if (options.tab === "trash") {
+      const timeA = new Date(a.deleted_at || a.updated_at || a.created_at).getTime();
+      const timeB = new Date(b.deleted_at || b.updated_at || b.created_at).getTime();
+      return timeB - timeA;
+    }
     if (options.tab === "completed") {
       const timeA = new Date(a.completed_at || a.updated_at || a.created_at).getTime();
       const timeB = new Date(b.completed_at || b.updated_at || b.created_at).getTime();
@@ -373,12 +422,13 @@ export function getTaskDeadlineInfo(
 }
 
 /**
- * Kiểm tra công việc có đến hạn gửi email nhắc nhở tại thời điểm `now` không (hỗ trợ Catch-up Reminder)
+ * Kiểm tra công việc có đến hạn gửi email nhắc nhở tại thời điểm `now` không (hỗ trợ Catch-up Reminder, bỏ qua việc đã xóa)
  */
 export function isTaskReminderDue(
-  task: Pick<TaskItem, "status" | "reminder_enabled" | "remind_at" | "reminder_sent_at">,
+  task: Pick<TaskItem, "status" | "reminder_enabled" | "remind_at" | "reminder_sent_at" | "deleted_at">,
   now: Date = new Date()
 ): boolean {
+  if (task.deleted_at) return false;
   if (task.status !== "in_progress") return false;
   if (!task.reminder_enabled) return false;
   if (!task.remind_at) return false;

@@ -10,25 +10,32 @@ import {
   Loader2,
   Plus,
   Search,
+  Trash2,
   X,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
 import { useTasks } from "@/hooks/use-tasks";
 import { TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
-import { filterAndSortTasks, TASK_PRIORITY_META } from "@/lib/task-utils";
+import {
+  filterAndSortTasks,
+  TASK_PRIORITY_META,
+  TRASH_RETENTION_DAYS,
+} from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskSchedulePicker } from "./task-schedule-picker";
 import { TaskCard } from "./task-card";
 import { EditTaskModal } from "./edit-task-modal";
-import { DeleteTaskModal } from "./delete-task-modal";
+import { DeleteModalMode, DeleteTaskModal } from "./delete-task-modal";
 import { cn } from "@/lib/utils";
 
 export function TasksWorkspace() {
   const {
     tasks,
+    activeCount,
     inProgressCount,
     completedCount,
+    trashCount,
     isLoading,
     usingLocalFallback,
     createTask,
@@ -37,6 +44,9 @@ export function TasksWorkspace() {
     isUpdating,
     toggleTaskComplete,
     deleteTask,
+    restoreTask,
+    permanentlyDeleteTask,
+    emptyTrash,
   } = useTasks();
 
   // Trạng thái Panel TẠO công việc mới (độc lập hoàn toàn với Panel Sửa)
@@ -49,9 +59,12 @@ export function TasksWorkspace() {
   const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
   const [dismissFallbackHint, setDismissFallbackHint] = useState(false);
 
-  // Công việc đang mở trong Panel Chỉnh sửa / Modal Xác nhận xóa
+  // Công việc đang mở trong Panel Chỉnh sửa / Modal Xác nhận xóa (tạm thời / vĩnh viễn / dọn sạch)
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
-  const [deletingTask, setDeletingTask] = useState<TaskItem | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState<{
+    mode: DeleteModalMode;
+    task: TaskItem | null;
+  } | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // Trạng thái Tab & bộ lọc danh sách công việc
@@ -71,7 +84,7 @@ export function TasksWorkspace() {
     [tasks, activeTab, searchQuery, priorityFilter]
   );
 
-  const totalCount = tasks.length;
+  const totalCount = activeCount;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   const resetCreateForm = () => {
@@ -98,8 +111,8 @@ export function TasksWorkspace() {
         reminder_enabled: Boolean(reminderEnabled && remindAt),
       });
       resetCreateForm();
-      // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành để thấy ngay việc vừa tạo
-      if (activeTab === "completed") {
+      // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành hoặc Thùng rác để thấy ngay việc vừa tạo
+      if (activeTab === "completed" || activeTab === "trash") {
         setActiveTab("in_progress");
       }
     } catch {
@@ -111,17 +124,35 @@ export function TasksWorkspace() {
     setEditingTask(task);
   };
 
-  const handleRequestDeleteTask = (task: TaskItem) => {
-    setDeletingTask(task);
+  const handleRequestSoftDelete = (task: TaskItem) => {
+    setDeleteDialog({ mode: "soft", task });
   };
 
-  const handleConfirmDeleteTask = async (task: TaskItem) => {
+  const handleRequestPermanentDelete = (task: TaskItem) => {
+    setDeleteDialog({ mode: "permanent", task });
+  };
+
+  const handleRequestEmptyTrash = () => {
+    if (trashCount === 0) return;
+    setDeleteDialog({ mode: "empty_trash", task: null });
+  };
+
+  const handleConfirmDeleteDialog = async () => {
+    if (!deleteDialog) return;
     setIsConfirmingDelete(true);
     try {
-      if (editingTask?.id === task.id) {
-        setEditingTask(null);
+      if (deleteDialog.mode === "empty_trash") {
+        await emptyTrash();
+      } else if (deleteDialog.task) {
+        if (editingTask?.id === deleteDialog.task.id) {
+          setEditingTask(null);
+        }
+        if (deleteDialog.mode === "permanent") {
+          await permanentlyDeleteTask(deleteDialog.task);
+        } else {
+          await deleteTask(deleteDialog.task);
+        }
       }
-      await deleteTask(task);
     } finally {
       setIsConfirmingDelete(false);
     }
@@ -344,11 +375,11 @@ export function TasksWorkspace() {
         <section className="xl:col-span-7 min-w-0 space-y-4">
           {/* Thanh Tab + Tìm kiếm & Lọc ưu tiên */}
           <div className="bg-card rounded-2xl border border-border/80 p-3.5 sm:p-4 shadow-xs space-y-3">
-            {/* 3 Tab phân loại rõ ràng */}
+            {/* 4 Tab phân loại rõ ràng (Đang làm / Đã hoàn thành / Tất cả / Thùng rác 30 ngày) */}
             <div
               role="tablist"
               aria-label="Phân loại trạng thái công việc"
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-secondary/60 border border-border/60"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-secondary/60 border border-border/60"
             >
               <button
                 type="button"
@@ -356,7 +387,7 @@ export function TasksWorkspace() {
                 aria-selected={activeTab === "in_progress"}
                 onClick={() => setActiveTab("in_progress")}
                 className={cn(
-                  "py-2 px-1.5 sm:px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
+                  "py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
                   activeTab === "in_progress"
                     ? "bg-card text-primary shadow-xs border border-border/70"
                     : "text-muted-foreground hover:text-foreground"
@@ -382,7 +413,7 @@ export function TasksWorkspace() {
                 aria-selected={activeTab === "completed"}
                 onClick={() => setActiveTab("completed")}
                 className={cn(
-                  "py-2 px-1.5 sm:px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
+                  "py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
                   activeTab === "completed"
                     ? "bg-card text-emerald-600 dark:text-emerald-400 shadow-xs border border-emerald-500/30"
                     : "text-muted-foreground hover:text-foreground"
@@ -390,7 +421,7 @@ export function TasksWorkspace() {
               >
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="sm:hidden">Đã xong</span>
-                <span className="hidden sm:inline">Đã hoàn thành</span>
+                <span className="hidden sm:inline">Hoàn thành</span>
                 <span
                   className={cn(
                     "px-1.5 py-0.5 rounded-full text-[10.5px] leading-none tabular-nums",
@@ -409,7 +440,7 @@ export function TasksWorkspace() {
                 aria-selected={activeTab === "all"}
                 onClick={() => setActiveTab("all")}
                 className={cn(
-                  "py-2 px-1.5 sm:px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
+                  "py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
                   activeTab === "all"
                     ? "bg-card text-foreground shadow-xs border border-border/70"
                     : "text-muted-foreground hover:text-foreground"
@@ -419,6 +450,34 @@ export function TasksWorkspace() {
                 <span className="px-1.5 py-0.5 rounded-full text-[10.5px] leading-none bg-secondary text-muted-foreground tabular-nums">
                   {totalCount}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "trash"}
+                onClick={() => setActiveTab("trash")}
+                className={cn(
+                  "py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation whitespace-nowrap",
+                  activeTab === "trash"
+                    ? "bg-card text-rose-500 shadow-xs border border-rose-500/30"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Thùng rác</span>
+                {trashCount > 0 && (
+                  <span
+                    className={cn(
+                      "px-1.5 py-0.5 rounded-full text-[10.5px] leading-none tabular-nums",
+                      activeTab === "trash"
+                        ? "bg-rose-500/15 text-rose-500"
+                        : "bg-secondary text-muted-foreground"
+                    )}
+                  >
+                    {trashCount}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -472,6 +531,28 @@ export function TasksWorkspace() {
             </div>
           </div>
 
+          {/* Thanh thông tin tự xóa sau 30 ngày & nút Dọn sạch khi đang ở tab Thùng rác */}
+          {activeTab === "trash" && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 rounded-2xl bg-rose-500/[0.07] border border-rose-500/20 text-xs">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
+                <span className="leading-snug">
+                  Công việc đã xóa tạm thời sẽ được giữ trong{" "}
+                  <strong className="text-foreground">{TRASH_RETENTION_DAYS} ngày</strong> trước khi tự động xóa vĩnh viễn khỏi cơ sở dữ liệu.
+                </span>
+              </div>
+              {trashCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRequestEmptyTrash}
+                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500 text-rose-500 hover:text-white border border-rose-500/30 hover:border-rose-500 text-[11px] font-bold transition-all active:scale-95 cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
+                >
+                  Dọn sạch thùng rác
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Danh sách thẻ công việc */}
           {isLoading ? (
             <div className="space-y-3">
@@ -485,7 +566,9 @@ export function TasksWorkspace() {
           ) : visibleTasks.length === 0 ? (
             <div className="bg-card rounded-2xl border border-dashed border-border/80 p-10 text-center space-y-2.5">
               <div className="w-12 h-12 rounded-2xl bg-secondary/80 text-muted-foreground flex items-center justify-center mx-auto">
-                {activeTab === "completed" ? (
+                {activeTab === "trash" ? (
+                  <Trash2 className="w-6 h-6 text-rose-500/60" />
+                ) : activeTab === "completed" ? (
                   <CheckCircle2 className="w-6 h-6 text-emerald-500/70" />
                 ) : (
                   <ClipboardList className="w-6 h-6 text-primary/70" />
@@ -494,16 +577,20 @@ export function TasksWorkspace() {
               <h3 className="text-sm font-bold text-foreground">
                 {searchQuery || priorityFilter !== "all"
                   ? "Không tìm thấy công việc phù hợp"
-                  : activeTab === "completed"
-                    ? "Chưa có công việc nào hoàn thành"
-                    : "Chưa có công việc nào đang thực hiện"}
+                  : activeTab === "trash"
+                    ? "Thùng rác đang trống"
+                    : activeTab === "completed"
+                      ? "Chưa có công việc nào hoàn thành"
+                      : "Chưa có công việc nào đang thực hiện"}
               </h3>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
                 {searchQuery || priorityFilter !== "all"
                   ? "Thử xóa bộ lọc hoặc đổi từ khóa tìm kiếm để xem các công việc khác."
-                  : activeTab === "completed"
-                    ? "Khi làm xong một công việc ở tab Đang làm, bấm nút tích xanh để lưu mốc thời gian hoàn thành tại đây."
-                    : "Hãy tạo công việc đầu tiên ở khung soạn thảo bên cạnh để bắt đầu quản lý tiến độ."}
+                  : activeTab === "trash"
+                    ? `Các công việc bạn xóa sẽ được giữ tạm tại đây ${TRASH_RETENTION_DAYS} ngày để có thể khôi phục trước khi tự động xóa vĩnh viễn.`
+                    : activeTab === "completed"
+                      ? "Khi làm xong một công việc ở tab Đang làm, bấm nút tích xanh để lưu mốc thời gian hoàn thành tại đây."
+                      : "Hãy tạo công việc đầu tiên ở khung soạn thảo bên cạnh để bắt đầu quản lý tiến độ."}
               </p>
               {(searchQuery || priorityFilter !== "all") && (
                 <button
@@ -528,7 +615,9 @@ export function TasksWorkspace() {
                     isEditing={editingTask?.id === task.id}
                     onToggleComplete={(t) => toggleTaskComplete(t)}
                     onEdit={handleStartEdit}
-                    onDelete={handleRequestDeleteTask}
+                    onDelete={handleRequestSoftDelete}
+                    onRestore={(t) => restoreTask(t)}
+                    onPermanentDelete={handleRequestPermanentDelete}
                   />
                 ))}
               </AnimatePresence>
@@ -544,12 +633,15 @@ export function TasksWorkspace() {
         onSave={updateTask}
       />
 
-      {/* Modal Xác nhận xóa công việc hiện đại */}
+      {/* Modal Xác nhận xóa công việc (tạm thời 30 ngày / vĩnh viễn / dọn sạch thùng rác) */}
       <DeleteTaskModal
-        task={deletingTask}
+        open={Boolean(deleteDialog)}
+        mode={deleteDialog?.mode || "soft"}
+        task={deleteDialog?.task || null}
+        trashCount={trashCount}
         isDeleting={isConfirmingDelete}
-        onClose={() => setDeletingTask(null)}
-        onConfirm={handleConfirmDeleteTask}
+        onClose={() => setDeleteDialog(null)}
+        onConfirm={handleConfirmDeleteDialog}
       />
     </div>
   );

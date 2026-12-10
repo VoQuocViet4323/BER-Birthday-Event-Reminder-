@@ -1,6 +1,6 @@
 export type TaskStatus = "in_progress" | "completed";
 export type TaskPriority = "low" | "medium" | "high";
-export type TaskTab = "in_progress" | "completed" | "all";
+export type TaskTab = "in_progress" | "completed" | "all" | "trash";
 
 export interface TaskItem {
   id: string;
@@ -20,6 +20,8 @@ export interface TaskItem {
   reminder_enabled?: boolean;
   /** Thời điểm hệ thống đã gửi email nhắc thành công (chống gửi trùng lặp) */
   reminder_sent_at?: string | null;
+  /** Thời điểm xóa tạm thời vào Thùng rác (tự động xóa vĩnh viễn sau 30 ngày) */
+  deleted_at?: string | null;
   created_at: string;
   completed_at: string | null;
   updated_at: string;
@@ -44,4 +46,5 @@ export interface UpdateTaskInput {
   remind_at?: string | null;
   reminder_enabled?: boolean;
   reminder_sent_at?: string | null;
+  deleted_at?: string | null;
 }

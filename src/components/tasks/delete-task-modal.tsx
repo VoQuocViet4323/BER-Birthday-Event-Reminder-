@@ -3,20 +3,39 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Clock, Loader2, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { TaskItem } from "@/types/tasks";
-import { formatTaskDateTime, TASK_PRIORITY_META } from "@/lib/task-utils";
+import {
+  formatTaskDateTime,
+  TASK_PRIORITY_META,
+  TRASH_RETENTION_DAYS,
+} from "@/lib/task-utils";
 import { cn } from "@/lib/utils";
 
+export type DeleteModalMode = "soft" | "permanent" | "empty_trash";
+
 interface DeleteTaskModalProps {
+  open: boolean;
+  mode: DeleteModalMode;
   task: TaskItem | null;
+  trashCount?: number;
   isDeleting?: boolean;
   onClose: () => void;
-  onConfirm: (task: TaskItem) => Promise<unknown> | void;
+  onConfirm: () => Promise<unknown> | void;
 }
 
 export function DeleteTaskModal({
+  open,
+  mode,
   task,
+  trashCount = 0,
   isDeleting = false,
   onClose,
   onConfirm,
@@ -28,7 +47,7 @@ export function DeleteTaskModal({
   }, []);
 
   useEffect(() => {
-    if (!task) return;
+    if (!open) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
@@ -44,16 +63,40 @@ export function DeleteTaskModal({
       document.body.style.overflow = originalOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [task, isDeleting, onClose]);
+  }, [open, isDeleting, onClose]);
 
   if (!mounted || typeof document === "undefined") return null;
 
+  const isPermanent = mode === "permanent" || mode === "empty_trash";
   const isCompleted = task?.status === "completed";
-  const priorityMeta = task ? TASK_PRIORITY_META[task.priority] || TASK_PRIORITY_META.medium : null;
+  const priorityMeta = task
+    ? TASK_PRIORITY_META[task.priority] || TASK_PRIORITY_META.medium
+    : null;
+
+  const heading =
+    mode === "empty_trash"
+      ? "Dọn sạch Thùng rác?"
+      : mode === "permanent"
+        ? "Xóa vĩnh viễn công việc?"
+        : "Chuyển vào Thùng rác?";
+
+  const description =
+    mode === "empty_trash"
+      ? `Toàn bộ ${trashCount} công việc trong Thùng rác sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu và không thể khôi phục.`
+      : mode === "permanent"
+        ? "Công việc này sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu ngay lập tức và không thể khôi phục."
+        : `Công việc sẽ được lưu tạm trong Thùng rác ${TRASH_RETENTION_DAYS} ngày rồi tự động xóa vĩnh viễn. Bạn có thể khôi phục bất cứ lúc nào.`;
+
+  const confirmLabel =
+    mode === "empty_trash"
+      ? "Xóa vĩnh viễn tất cả"
+      : mode === "permanent"
+        ? "Xóa vĩnh viễn"
+        : "Chuyển vào Thùng rác";
 
   return createPortal(
     <AnimatePresence>
-      {task && (
+      {open && (
         <motion.div
           key="delete-task-modal-backdrop"
           initial={{ opacity: 0 }}
@@ -74,8 +117,13 @@ export function DeleteTaskModal({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm bg-card rounded-3xl border border-border/80 shadow-2xl overflow-hidden"
           >
-            {/* Vùng đầu có ánh đỏ nhẹ tinh tế */}
-            <div className="relative px-5 pt-5 pb-4 bg-gradient-to-b from-rose-500/[0.08] to-transparent">
+            {/* Header có ánh màu theo mức độ (Cam nhẹ cho Xóa tạm, Đỏ cho Xóa vĩnh viễn) */}
+            <div
+              className={cn(
+                "relative px-5 pt-5 pb-4 bg-gradient-to-b to-transparent",
+                isPermanent ? "from-rose-500/[0.12]" : "from-amber-500/[0.09]"
+              )}
+            >
               <button
                 type="button"
                 disabled={isDeleting}
@@ -87,61 +135,73 @@ export function DeleteTaskModal({
               </button>
 
               <div className="flex flex-col items-center text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-500 flex items-center justify-center shadow-xs">
-                  <Trash2 className="w-5 h-5" />
+                <div
+                  className={cn(
+                    "w-12 h-12 rounded-2xl border flex items-center justify-center shadow-xs",
+                    isPermanent
+                      ? "bg-rose-500/12 border-rose-500/25 text-rose-500"
+                      : "bg-amber-500/12 border-amber-500/25 text-amber-500"
+                  )}
+                >
+                  {isPermanent ? (
+                    <AlertTriangle className="w-5 h-5" />
+                  ) : (
+                    <Trash2 className="w-5 h-5" />
+                  )}
                 </div>
 
                 <div className="space-y-1">
                   <h3 className="text-base font-bold text-foreground tracking-tight">
-                    Xóa công việc này?
+                    {heading}
                   </h3>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Bạn vẫn có thể bấm <span className="font-semibold text-foreground">Hoàn tác</span> trong 5 giây ngay sau khi xóa.
+                    {description}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Thẻ xem trước công việc sắp xóa */}
+            {/* Thẻ xem trước công việc (khi xóa 1 công việc) + Cụm nút hành động */}
             <div className="px-5 pb-5 space-y-4">
-              <div className="rounded-2xl bg-secondary/45 border border-border/70 p-3 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-bold text-foreground line-clamp-2 leading-snug">
-                    {task.title}
-                  </p>
-                  {priorityMeta && (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border shrink-0",
-                        priorityMeta.badgeClass
-                      )}
-                    >
-                      <span className={cn("w-1.5 h-1.5 rounded-full", priorityMeta.dotClass)} />
-                      {priorityMeta.label}
-                    </span>
-                  )}
-                </div>
+              {task && mode !== "empty_trash" && (
+                <div className="rounded-2xl bg-secondary/45 border border-border/70 p-3 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-bold text-foreground line-clamp-2 leading-snug">
+                      {task.title}
+                    </p>
+                    {priorityMeta && (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border shrink-0",
+                          priorityMeta.badgeClass
+                        )}
+                      >
+                        <span className={cn("w-1.5 h-1.5 rounded-full", priorityMeta.dotClass)} />
+                        {priorityMeta.label}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2.5 flex-wrap text-[10.5px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-1" suppressHydrationWarning>
-                    <Clock className="w-3 h-3" />
-                    {formatTaskDateTime(task.created_at)}
-                  </span>
-                  {isCompleted ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Đã hoàn thành
+                  <div className="flex items-center gap-2.5 flex-wrap text-[10.5px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1" suppressHydrationWarning>
+                      <Clock className="w-3 h-3" />
+                      {formatTaskDateTime(task.created_at)}
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-amber-500 font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                      Đang thực hiện
-                    </span>
-                  )}
+                    {isCompleted ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Đã hoàn thành
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-amber-500 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        Đang thực hiện
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Cụm nút hành động cân đối */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -156,21 +216,26 @@ export function DeleteTaskModal({
                   disabled={isDeleting}
                   onClick={async () => {
                     try {
-                      await onConfirm(task);
+                      await onConfirm();
                       onClose();
                     } catch {}
                   }}
-                  className="h-10 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold shadow-sm shadow-rose-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 touch-manipulation"
+                  className={cn(
+                    "h-10 rounded-2xl text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 touch-manipulation",
+                    isPermanent
+                      ? "bg-rose-500 hover:bg-rose-600 shadow-rose-500/20"
+                      : "bg-amber-500 hover:bg-amber-600 shadow-amber-500/20"
+                  )}
                 >
                   {isDeleting ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Đang xóa...</span>
+                      <span>Đang xử lý...</span>
                     </>
                   ) : (
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Xóa công việc</span>
+                      <span>{confirmLabel}</span>
                     </>
                   )}
                 </button>
