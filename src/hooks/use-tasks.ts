@@ -566,15 +566,6 @@ export function useTasks() {
       toast({
         title: `Đã chuyển vào Thùng rác (tự xóa sau ${TRASH_RETENTION_DAYS} ngày)`,
         variant: "default",
-        duration: 5000,
-        action: {
-          label: "Hoàn tác",
-          onClick: async () => {
-            try {
-              await restoreTaskMutation.mutateAsync(trashedTask);
-            } catch {}
-          },
-        },
       });
     },
     onError: (err: any, _task, context) => {
