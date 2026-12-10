@@ -300,6 +300,8 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       expect(html).toContain("17:00 • 10/12/2026");
       expect(html).toContain("Còn 2 giờ");
       expect(html).toContain("/tasks");
+      expect(html).not.toContain("công việc đến giờ nhắc nhở");
+      expect(html).not.toContain("đây là thông báo nhắc nhở tự động");
     });
   });
 
