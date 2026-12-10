@@ -4,9 +4,10 @@ import { Bell, CalendarClock, Mail, X } from "lucide-react";
 import {
   computeQuickRemindAt,
   formatTaskDateTime,
+  fromDateTimeLocalValue,
   TaskRemindPreset,
+  toDateTimeLocalValue,
 } from "@/lib/task-utils";
-import { DateTime24hPicker } from "@/components/ui/datetime-24h-picker";
 import { cn } from "@/lib/utils";
 
 interface TaskSchedulePickerProps {
@@ -56,6 +57,9 @@ export function TaskSchedulePicker({
   onChangeReminderEnabled,
   disabled = false,
 }: TaskSchedulePickerProps) {
+  const dueLocal = toDateTimeLocalValue(dueAt);
+  const remindLocal = toDateTimeLocalValue(remindAt);
+
   const handleToggleReminder = () => {
     if (disabled) return;
     const next = !reminderEnabled;
@@ -125,14 +129,15 @@ export function TaskSchedulePicker({
           )}
         </div>
 
-        <DateTime24hPicker
-          value={dueAt}
-          onChange={onChangeDueAt}
-          title="Chọn hạn cần hoàn thành"
-          placeholder="Chọn ngày & giờ hạn hoàn thành (24h)"
-          disabled={disabled}
-          ariaLabel="Chọn ngày giờ hạn hoàn thành"
-        />
+        <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+          <input
+            type="datetime-local"
+            value={dueLocal}
+            onChange={(e) => onChangeDueAt(fromDateTimeLocalValue(e.target.value))}
+            className="block w-full min-w-0 max-w-full box-border appearance-none h-10 px-3 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+            aria-label="Chọn ngày giờ hạn hoàn thành"
+          />
+        </div>
 
         {/* Chọn nhanh hạn hoàn thành */}
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -249,15 +254,15 @@ export function TaskSchedulePicker({
                 <Mail className="w-3 h-3 text-primary" />
                 <span>Thời điểm gửi email nhắc:</span>
               </span>
-              <DateTime24hPicker
-                value={remindAt}
-                onChange={onChangeRemindAt}
-                title="Chọn thời điểm gửi email nhắc"
-                placeholder="Chọn ngày & giờ gửi email nhắc (24h)"
-                accentBorder
-                disabled={disabled}
-                ariaLabel="Chọn ngày giờ gửi email nhắc nhở"
-              />
+              <div className="w-full min-w-0 overflow-hidden rounded-xl border border-primary/35 bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-all">
+                <input
+                  type="datetime-local"
+                  value={remindLocal}
+                  onChange={(e) => onChangeRemindAt(fromDateTimeLocalValue(e.target.value))}
+                  className="block w-full min-w-0 max-w-full box-border appearance-none h-10 px-3 bg-transparent border-0 focus:outline-none text-xs font-semibold text-foreground [color-scheme:light] dark:[color-scheme:dark]"
+                  aria-label="Chọn ngày giờ gửi email nhắc nhở"
+                />
+              </div>
             </div>
 
             {reminderSentAt && (
