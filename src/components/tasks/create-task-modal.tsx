@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Loader2, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { CreateTaskInput, TaskPriority } from "@/types/tasks";
 import { TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskSchedulePicker } from "./task-schedule-picker";
+import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
 
 interface CreateTaskModalProps {
@@ -90,7 +91,9 @@ export function CreateTaskModal({
         reminder_enabled: Boolean(reminderEnabled && remindAt),
       });
       resetForm();
-      onClose();
+      setTimeout(() => {
+        onClose();
+      }, 450);
     } catch {
       // Toast lỗi đã được xử lý trong hook useTasks
     }
@@ -251,23 +254,18 @@ export function CreateTaskModal({
                   >
                     Hủy
                   </button>
-                  <button
+                  <LiquidGlassButton
                     type="submit"
+                    id="btn-create-task-submit"
+                    isSubmitting={isCreating}
                     disabled={!title.trim() || isCreating}
-                    className="px-5 h-10 rounded-xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
-                  >
-                    {isCreating ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang thêm...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4 stroke-[2.5]" />
-                        <span>Thêm công việc</span>
-                      </>
-                    )}
-                  </button>
+                    idleText="Thêm công việc"
+                    loadingText="Đang thêm..."
+                    successText="Đã thêm!"
+                    btnWidth="160px"
+                    btnHeight="42px"
+                    className={cn(!title.trim() && "opacity-55")}
+                  />
                 </div>
               </div>
             </form>

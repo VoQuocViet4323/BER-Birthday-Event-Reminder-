@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowDownWideNarrow,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,15 +17,17 @@ import {
   X,
 } from "lucide-react";
 import { useTasks } from "@/hooks/use-tasks";
-import { CreateTaskInput, TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
+import { CreateTaskInput, TaskItem, TaskTab } from "@/types/tasks";
 import {
   filterAndSortTasks,
+  TaskPriorityFilter,
   TRASH_RETENTION_DAYS,
 } from "@/lib/task-utils";
 import { TaskCard } from "./task-card";
 import { CreateTaskModal } from "./create-task-modal";
 import { EditTaskModal } from "./edit-task-modal";
 import { DeleteModalMode, DeleteTaskModal } from "./delete-task-modal";
+import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
 
 export function TasksWorkspace() {
@@ -62,7 +65,7 @@ export function TasksWorkspace() {
   // Trạng thái Tab & bộ lọc danh sách công việc
   const [activeTab, setActiveTab] = useState<TaskTab>("in_progress");
   const [searchQuery, setSearchQuery] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">("all");
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriorityFilter>("all");
   const [isPriorityMenuOpen, setIsPriorityMenuOpen] = useState(false);
   const priorityMenuRef = useRef<HTMLDivElement>(null);
 
@@ -86,12 +89,14 @@ export function TasksWorkspace() {
   }, [isPriorityMenuOpen]);
 
   const PRIORITY_FILTER_OPTIONS: {
-    id: TaskPriority | "all";
+    id: TaskPriorityFilter;
     label: string;
     shortLabel: string;
     dotClass?: string;
+    isSort?: boolean;
   }[] = [
     { id: "all", label: "Mọi mức ưu tiên", shortLabel: "Mọi mức" },
+    { id: "priority_desc", label: "Ưu tiên: Cao → Thấp", shortLabel: "Cao → Thấp", isSort: true },
     { id: "high", label: "Ưu tiên cao", shortLabel: "Cao", dotClass: "bg-rose-500" },
     { id: "medium", label: "Trung bình", shortLabel: "Trung bình", dotClass: "bg-amber-500" },
     { id: "low", label: "Thấp", shortLabel: "Thấp", dotClass: "bg-sky-500" },
@@ -199,15 +204,15 @@ export function TasksWorkspace() {
             </div>
           </div>
 
-          <button
+          <LiquidGlassButton
             type="button"
             id="btn-open-create-task"
             onClick={() => setIsCreateModalOpen(true)}
-            className="h-11 px-4 sm:px-5 rounded-2xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.97] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 touch-manipulation whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 stroke-[2.75]" />
-            <span>Thêm công việc</span>
-          </button>
+            idleText="+ Thêm công việc"
+            btnWidth="164px"
+            btnHeight="42px"
+            className="shrink-0"
+          />
         </div>
       </div>
 
@@ -382,6 +387,8 @@ export function TasksWorkspace() {
                 >
                   {activePriorityOption.dotClass ? (
                     <span className={cn("w-2 h-2 rounded-full shrink-0", activePriorityOption.dotClass)} />
+                  ) : activePriorityOption.isSort ? (
+                    <ArrowDownWideNarrow className="w-3.5 h-3.5 shrink-0 text-primary" />
                   ) : (
                     <Filter className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
                   )}
@@ -403,7 +410,7 @@ export function TasksWorkspace() {
                       transition={{ duration: 0.15, ease: "easeOut" }}
                       role="listbox"
                       aria-label="Lọc theo mức độ ưu tiên"
-                      className="absolute right-0 top-full mt-1.5 w-44 z-30 rounded-xl bg-card border border-border shadow-xl p-1 space-y-0.5"
+                      className="absolute right-0 top-full mt-1.5 w-48 z-30 rounded-xl bg-card border border-border shadow-xl p-1 space-y-0.5"
                     >
                       {PRIORITY_FILTER_OPTIONS.map((opt) => {
                         const isSelected = priorityFilter === opt.id;
@@ -427,6 +434,8 @@ export function TasksWorkspace() {
                             <span className="flex items-center gap-2 min-w-0">
                               {opt.dotClass ? (
                                 <span className={cn("w-2 h-2 rounded-full shrink-0", opt.dotClass)} />
+                              ) : opt.isSort ? (
+                                <ArrowDownWideNarrow className="w-3.5 h-3.5 shrink-0 text-primary" />
                               ) : (
                                 <Filter className="w-3 h-3 shrink-0 text-muted-foreground" />
                               )}

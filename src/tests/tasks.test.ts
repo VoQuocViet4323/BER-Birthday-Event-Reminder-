@@ -340,6 +340,53 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       expect(getTrashRemainingDays("2026-11-25T10:00:00.000Z", now)).toBe(0);
     });
 
+    it("filterAndSortTasks sắp xếp chính xác theo mức độ ưu tiên từ Cao đến Thấp (priority_desc)", () => {
+      const sample: TaskItem[] = [
+        {
+          id: "low-1",
+          user_id: "u1",
+          title: "Việc thấp",
+          content_html: "",
+          content_text: "",
+          status: "in_progress",
+          priority: "low",
+          completed_at: null,
+          created_at: "2026-12-10T10:00:00.000Z",
+          updated_at: "2026-12-10T10:00:00.000Z",
+        },
+        {
+          id: "high-1",
+          user_id: "u1",
+          title: "Việc cao",
+          content_html: "",
+          content_text: "",
+          status: "in_progress",
+          priority: "high",
+          completed_at: null,
+          created_at: "2026-12-10T08:00:00.000Z",
+          updated_at: "2026-12-10T08:00:00.000Z",
+        },
+        {
+          id: "med-1",
+          user_id: "u1",
+          title: "Việc trung bình",
+          content_html: "",
+          content_text: "",
+          status: "in_progress",
+          priority: "medium",
+          completed_at: null,
+          created_at: "2026-12-10T09:00:00.000Z",
+          updated_at: "2026-12-10T09:00:00.000Z",
+        },
+      ];
+
+      const sorted = filterAndSortTasks(sample, {
+        tab: "in_progress",
+        priority: "priority_desc",
+      });
+      expect(sorted.map((t) => t.id)).toEqual(["high-1", "med-1", "low-1"]);
+    });
+
     it("filterAndSortTasks loại bỏ việc đã xóa tạm khỏi tab chính và chỉ hiện việc còn hạn ở tab Thùng rác", () => {
       const now = new Date("2026-12-31T10:00:00.000Z");
       const activeTask = makeTask({

@@ -6,15 +6,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   Clock,
-  Loader2,
   PencilLine,
-  Save,
   X,
 } from "lucide-react";
 import { TaskItem, TaskPriority, UpdateTaskInput } from "@/types/tasks";
 import { formatTaskDateTime, TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskSchedulePicker } from "./task-schedule-picker";
+import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
 
 interface EditTaskModalProps {
@@ -90,7 +89,9 @@ export function EditTaskModal({
         remind_at: reminderEnabled ? remindAt : null,
         reminder_enabled: Boolean(reminderEnabled && remindAt),
       });
-      onClose();
+      setTimeout(() => {
+        onClose();
+      }, 450);
     } catch {
       // Toast lỗi đã được xử lý trong hook useTasks
     }
@@ -257,23 +258,18 @@ export function EditTaskModal({
                 >
                   Hủy
                 </button>
-                <button
+                <LiquidGlassButton
                   type="submit"
+                  id="btn-save-edit-task"
+                  isSubmitting={isSaving}
                   disabled={!title.trim() || isSaving}
-                  className="px-5 h-10 rounded-xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang lưu...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-4 h-4" />
-                      <span>Lưu thay đổi</span>
-                    </>
-                  )}
-                </button>
+                  idleText="Lưu thay đổi"
+                  loadingText="Đang lưu..."
+                  successText="Đã lưu!"
+                  btnWidth="156px"
+                  btnHeight="42px"
+                  className={cn(!title.trim() && "opacity-55")}
+                />
               </div>
             </form>
           </motion.div>

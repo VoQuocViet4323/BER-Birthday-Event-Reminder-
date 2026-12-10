@@ -238,6 +238,14 @@ export function getTrashRemainingDays(
   return Math.min(TRASH_RETENTION_DAYS, Math.ceil(remainingMs / (24 * 60 * 60_000)));
 }
 
+export type TaskPriorityFilter = TaskPriority | "all" | "priority_desc";
+
+const PRIORITY_WEIGHT: Record<TaskPriority, number> = {
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
 /**
  * Lọc và sắp xếp danh sách công việc theo Tab, từ khóa và mức độ ưu tiên
  */
@@ -246,7 +254,7 @@ export function filterAndSortTasks(
   options: {
     tab: TaskTab;
     query?: string;
-    priority?: TaskPriority | "all";
+    priority?: TaskPriorityFilter;
     now?: Date;
   }
 ): TaskItem[] {
@@ -267,7 +275,13 @@ export function filterAndSortTasks(
       if (options.tab === "completed" && item.status !== "completed") return false;
     }
 
-    if (priorityFilter !== "all" && item.priority !== priorityFilter) return false;
+    if (
+      priorityFilter !== "all" &&
+      priorityFilter !== "priority_desc" &&
+      item.priority !== priorityFilter
+    ) {
+      return false;
+    }
     if (cleanQuery) {
       const inTitle = item.title.toLowerCase().includes(cleanQuery);
       const inBody = (item.content_text || extractPlainTextFromHtml(item.content_html))
@@ -279,6 +293,14 @@ export function filterAndSortTasks(
   });
 
   return [...filtered].sort((a, b) => {
+    if (options.tab === "all" && a.status !== b.status) {
+      return a.status === "in_progress" ? -1 : 1;
+    }
+    if (priorityFilter === "priority_desc") {
+      const weightDiff =
+        (PRIORITY_WEIGHT[b.priority] || 2) - (PRIORITY_WEIGHT[a.priority] || 2);
+      if (weightDiff !== 0) return weightDiff;
+    }
     if (options.tab === "trash") {
       const timeA = new Date(a.deleted_at || a.updated_at || a.created_at).getTime();
       const timeB = new Date(b.deleted_at || b.updated_at || b.created_at).getTime();
@@ -288,9 +310,6 @@ export function filterAndSortTasks(
       const timeA = new Date(a.completed_at || a.updated_at || a.created_at).getTime();
       const timeB = new Date(b.completed_at || b.updated_at || b.created_at).getTime();
       return timeB - timeA;
-    }
-    if (options.tab === "all" && a.status !== b.status) {
-      return a.status === "in_progress" ? -1 : 1;
     }
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });

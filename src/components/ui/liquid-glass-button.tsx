@@ -13,6 +13,7 @@ export interface LiquidGlassButtonProps
   successText?: string;
   btnWidth?: string;
   btnHeight?: string;
+  variant?: "default" | "neon-green";
   className?: string;
   onSuccessDone?: () => void;
 }
@@ -24,6 +25,7 @@ export function LiquidGlassButton({
   successText = "Đã lưu!",
   btnWidth = "100%",
   btnHeight = "48px",
+  variant = "default",
   className,
   type = "submit",
   disabled,
@@ -102,6 +104,7 @@ export function LiquidGlassButton({
       ref={rootRef}
       className={cn("ux u001", className)}
       data-state={internalState}
+      data-variant={variant}
       style={
         {
           "--btn-w": btnWidth,
@@ -147,46 +150,91 @@ export function LiquidGlassButton({
 
         .u001-blobs {
           position: absolute;
-          inset: -4px -8px;
+          inset: 0;
           z-index: -1;
           pointer-events: none;
           overflow: hidden;
-          border-radius: 999px;
+          border-radius: inherit;
         }
 
         .u001-blobs i {
           position: absolute;
           border-radius: 50%;
-          filter: blur(18px);
+          filter: blur(14px);
           opacity: var(--blob);
           animation: u001-drift 12s ease-in-out infinite alternate;
         }
 
         .u001-blobs i:nth-child(1) {
-          left: 10%;
-          top: 15%;
-          width: 80px;
-          height: 50px;
-          background: #8b6cff;
+          left: -8%;
+          top: -20%;
+          width: 65%;
+          height: 130%;
+          background: #7c5cff;
         }
 
         .u001-blobs i:nth-child(2) {
-          right: 10%;
-          bottom: 15%;
-          width: 80px;
-          height: 50px;
-          background: #33b6ff;
+          right: -8%;
+          bottom: -20%;
+          width: 65%;
+          height: 130%;
+          background: #0ea5e9;
           animation-delay: -4s;
         }
 
         .u001-blobs i:nth-child(3) {
-          left: 45%;
-          top: 10%;
-          width: 60px;
-          height: 45px;
-          background: #3be0b0;
-          opacity: calc(var(--blob) * 0.7);
+          left: 28%;
+          top: 5%;
+          width: 48%;
+          height: 100%;
+          background: #2dd4bf;
+          opacity: calc(var(--blob) * 0.65);
           animation-delay: -8s;
+        }
+
+        /* Biến thể màu Neon Xanh Lá đặc trưng cho nút Hoàn thành */
+        .u001[data-variant="neon-green"] {
+          --ux-mint: #00e676;
+          --ux-ink: #052e16;
+          --g1: rgba(74, 222, 128, 0.32);
+          --g2: rgba(16, 185, 129, 0.14);
+          --g3: rgba(0, 230, 118, 0.24);
+          --hi: rgba(220, 255, 236, 0.72);
+          --rim: rgba(16, 220, 125, 0.52);
+          --drop: rgba(16, 185, 129, 0.35);
+          --blob: 0.78;
+        }
+
+        :global(.dark) .u001[data-variant="neon-green"] {
+          --ux-mint: #00ff88;
+          --ux-ink: #f0fff6;
+          --g1: rgba(0, 255, 136, 0.22);
+          --g2: rgba(16, 185, 129, 0.08);
+          --g3: rgba(0, 230, 118, 0.16);
+          --hi: rgba(187, 255, 220, 0.42);
+          --rim: rgba(0, 255, 136, 0.48);
+          --drop: rgba(0, 255, 136, 0.28);
+          --blob: 0.72;
+        }
+
+        .u001[data-variant="neon-green"] .u001-blobs i:nth-child(1) {
+          background: #00e676;
+        }
+
+        .u001[data-variant="neon-green"] .u001-blobs i:nth-child(2) {
+          background: #059669;
+        }
+
+        .u001[data-variant="neon-green"] .u001-blobs i:nth-child(3) {
+          background: #39ff14;
+        }
+
+        .u001[data-variant="neon-green"] .u001-btn:hover {
+          box-shadow:
+            inset 0 1px 0 var(--hi),
+            inset 0 -8px 14px -10px var(--hi),
+            inset 0 0 0 1px var(--rim),
+            0 8px 20px -6px rgba(0, 255, 136, 0.42);
         }
 
         @keyframes u001-drift {
@@ -208,12 +256,57 @@ export function LiquidGlassButton({
         }
 
         .u001-float {
+          position: relative;
           animation: u001-float 6s ease-in-out infinite;
           width: 100%;
           height: 100%;
           display: flex;
           align-items: center;
           justify-content: center;
+        }
+
+        /* Ánh sáng tỏa viền tự nhiên (KHÔNG overflow: hidden nên mờ tan đều ra nền, không bị cắt cứng) */
+        .u001-glow {
+          position: absolute;
+          inset: 3px 6px;
+          border-radius: 999px;
+          z-index: -1;
+          pointer-events: none;
+          background: linear-gradient(120deg, #7c5cff 0%, #0ea5e9 55%, #2dd4bf 100%);
+          filter: blur(16px);
+          opacity: 0.38;
+          transition:
+            opacity 0.35s var(--ux-ease),
+            transform 0.45s var(--ux-ease),
+            inset 0.55s var(--ux-ease);
+        }
+
+        :global(.dark) .u001-glow {
+          opacity: 0.46;
+        }
+
+        .u001:hover .u001-glow {
+          opacity: 0.68;
+          transform: scale(1.05);
+        }
+
+        .u001[data-variant="neon-green"] .u001-glow {
+          background: linear-gradient(120deg, #00e676 0%, #10b981 55%, #39ff14 100%);
+          opacity: 0.38;
+        }
+
+        :global(.dark) .u001[data-variant="neon-green"] .u001-glow {
+          opacity: 0.5;
+        }
+
+        .u001[data-variant="neon-green"]:hover .u001-glow {
+          opacity: 0.75;
+          transform: scale(1.06);
+        }
+
+        .u001[data-state="load"] .u001-glow {
+          inset: 4px calc(50% - var(--btn-h, 48px) / 2 + 4px);
+          opacity: 0.55;
         }
 
         @keyframes u001-float {
@@ -244,15 +337,15 @@ export function LiquidGlassButton({
           -webkit-backdrop-filter: blur(18px) saturate(180%);
           backdrop-filter: blur(18px) saturate(180%);
           box-shadow:
-            inset 0 1.5px 0 var(--hi),
-            inset 0 -12px 20px -14px var(--hi),
+            inset 0 1px 0 var(--hi),
+            inset 0 -8px 14px -10px var(--hi),
             inset 0 0 0 1px var(--rim),
-            0 16px 32px -16px var(--drop),
-            0 3px 8px -4px var(--drop);
+            0 8px 18px -8px var(--drop),
+            0 2px 6px -2px var(--drop);
           transition:
             width 0.7s var(--ux-ease),
             transform 0.55s var(--ux-spring),
-            box-shadow 0.6s var(--ux-ease);
+            box-shadow 0.4s var(--ux-ease);
           cursor: pointer;
           user-select: none;
         }
@@ -260,15 +353,15 @@ export function LiquidGlassButton({
         .u001-btn::before {
           content: "";
           position: absolute;
-          left: 9%;
-          right: 9%;
-          top: 7%;
-          height: 42%;
+          left: 6%;
+          right: 6%;
+          top: 2px;
+          height: 44%;
           border-radius: 999px;
           pointer-events: none;
           background: linear-gradient(
             180deg,
-            rgba(255, 255, 255, 0.42),
+            rgba(255, 255, 255, 0.28),
             rgba(255, 255, 255, 0)
           );
         }
@@ -483,14 +576,9 @@ export function LiquidGlassButton({
         }
       `}</style>
 
-      <div className="u001-blobs" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
-
       <div className="u001-mag" ref={magRef}>
         <div className="u001-float">
+          <span className="u001-glow" aria-hidden="true" />
           <button
             ref={btnRef}
             className="u001-btn"
@@ -500,6 +588,11 @@ export function LiquidGlassButton({
             onClick={handleClick}
             {...props}
           >
+            <span className="u001-blobs" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
             <span className="u001-sheen" aria-hidden="true" />
             <span className="u001-txt">{idleText}</span>
             <span className="u001-spin" aria-hidden="true">

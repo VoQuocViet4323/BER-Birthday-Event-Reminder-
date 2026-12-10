@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -23,6 +24,7 @@ import {
   sanitizeTaskHtml,
   TASK_PRIORITY_META,
 } from "@/lib/task-utils";
+import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
 
 interface TaskCardProps {
@@ -44,6 +46,20 @@ export function TaskCard({
   onRestore,
   onPermanentDelete,
 }: TaskCardProps) {
+  const [isCompletingAnim, setIsCompletingAnim] = useState(false);
+
+  const handleCompleteWithAnimation = () => {
+    if (isCompletingAnim) return;
+    setIsCompletingAnim(true);
+    // Chạy hiệu ứng co giọt nước -> bật dấu tích xanh LiquidGlassButton rồi mới chuyển công việc sang Hoàn thành
+    setTimeout(() => {
+      setIsCompletingAnim(false);
+      setTimeout(() => {
+        onToggleComplete(task);
+      }, 360);
+    }, 260);
+  };
+
   const isTrashed = Boolean(task.deleted_at);
   const isCompleted = task.status === "completed";
   const priorityMeta = TASK_PRIORITY_META[task.priority] || TASK_PRIORITY_META.medium;
@@ -334,29 +350,30 @@ export function TaskCard({
               )}
             </div>
 
-            {/* Nút nhanh hoàn thành / mở lại rõ nghĩa ở góc dưới bên phải */}
-            <button
-              type="button"
-              onClick={() => onToggleComplete(task)}
-              className={cn(
-                "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap",
-                isCompleted
-                  ? "bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-foreground"
-                  : "bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white border border-emerald-500/25 hover:border-emerald-500"
-              )}
-            >
-              {isCompleted ? (
-                <>
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Làm lại</span>
-                </>
-              ) : (
-                <>
-                  <Check className="w-3 h-3 stroke-[2.75]" />
-                  <span>Hoàn thành</span>
-                </>
-              )}
-            </button>
+            {/* Nút nhanh hoàn thành (LiquidGlassButton đồng bộ) / mở lại ở góc dưới bên phải */}
+            {isCompleted ? (
+              <button
+                type="button"
+                onClick={() => onToggleComplete(task)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-foreground"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Làm lại</span>
+              </button>
+            ) : (
+              <LiquidGlassButton
+                type="button"
+                variant="neon-green"
+                isSubmitting={isCompletingAnim}
+                onClick={handleCompleteWithAnimation}
+                idleText="Hoàn thành"
+                loadingText="Đang xong..."
+                successText="Xong!"
+                btnWidth="124px"
+                btnHeight="34px"
+                className="shrink-0"
+              />
+            )}
           </div>
           )}
         </div>

@@ -224,3 +224,11 @@ $\rightarrow$ **Hành động bắt buộc của AI**:
    - Lỗi phát sinh & cách giải quyết (nếu có)
    - Trạng thái kiểm thử (`npm test`, `npm run build`)
    - Ghi chú định hướng tiếp theo.
+
+---
+
+## 5. Quy Tắc Đồng Bộ UI/UX Cho Nút Hành Động Chính (LiquidGlassButton)
+- Tất cả các nút hành động chính dạng **Tạo mới / Thêm mới / Sửa / Lưu thay đổi** ở mọi module hiện tại (Sự kiện, Nhật ký, Công việc) và **mọi module mới trong tương lai** **BẮT BUỘC** sử dụng component dùng chung `LiquidGlassButton` (`src/components/ui/liquid-glass-button.tsx`).
+- Đảm bảo đồng bộ 100% hiệu ứng: kính mờ nổi (liquid glass), lực hút từ tính theo con trỏ, vệt sáng quét (sheen), co giọt nước khi `isSubmitting={true}` và bật dấu tích xanh (`successText`) khi hoàn tất.
+- Khi submit trong modal/drawer, giữ delay ngắn (~400–500ms) trước khi đóng modal để người dùng thấy trọn vẹn hiệu ứng checkmark thành công.
+
