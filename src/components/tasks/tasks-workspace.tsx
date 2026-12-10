@@ -1,30 +1,25 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   CircleDashed,
   ClipboardList,
   Database,
-  Loader2,
   Plus,
   Search,
   Trash2,
   X,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import { useTasks } from "@/hooks/use-tasks";
-import { TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
+import { CreateTaskInput, TaskItem, TaskPriority, TaskTab } from "@/types/tasks";
 import {
   filterAndSortTasks,
-  TASK_PRIORITY_META,
   TRASH_RETENTION_DAYS,
 } from "@/lib/task-utils";
-import { RichTextEditor } from "./rich-text-editor";
-import { TaskSchedulePicker } from "./task-schedule-picker";
 import { TaskCard } from "./task-card";
+import { CreateTaskModal } from "./create-task-modal";
 import { EditTaskModal } from "./edit-task-modal";
 import { DeleteModalMode, DeleteTaskModal } from "./delete-task-modal";
 import { cn } from "@/lib/utils";
@@ -49,14 +44,8 @@ export function TasksWorkspace() {
     emptyTrash,
   } = useTasks();
 
-  // Trạng thái Panel TẠO công việc mới (độc lập hoàn toàn với Panel Sửa)
-  const [title, setTitle] = useState("");
-  const [contentHtml, setContentHtml] = useState("");
-  const [priority, setPriority] = useState<TaskPriority>("medium");
-  const [dueAt, setDueAt] = useState<string | null>(null);
-  const [remindAt, setRemindAt] = useState<string | null>(null);
-  const [reminderEnabled, setReminderEnabled] = useState(false);
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
+  // Trạng thái Panel Tạo / Sửa / Xóa công việc
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [dismissFallbackHint, setDismissFallbackHint] = useState(false);
 
   // Công việc đang mở trong Panel Chỉnh sửa / Modal Xác nhận xóa (tạm thời / vĩnh viễn / dọn sạch)
@@ -72,8 +61,6 @@ export function TasksWorkspace() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">("all");
 
-  const titleInputRef = useRef<HTMLInputElement>(null);
-
   const visibleTasks = useMemo(
     () =>
       filterAndSortTasks(tasks, {
@@ -87,36 +74,11 @@ export function TasksWorkspace() {
   const totalCount = activeCount;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  const resetCreateForm = () => {
-    setTitle("");
-    setContentHtml("");
-    setPriority("medium");
-    setDueAt(null);
-    setRemindAt(null);
-    setReminderEnabled(false);
-  };
-
-  const handleCreateSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const cleanTitle = title.trim();
-    if (!cleanTitle || isCreating) return;
-
-    try {
-      await createTask({
-        title: cleanTitle,
-        content_html: contentHtml,
-        priority,
-        due_at: dueAt,
-        remind_at: reminderEnabled ? remindAt : null,
-        reminder_enabled: Boolean(reminderEnabled && remindAt),
-      });
-      resetCreateForm();
-      // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành hoặc Thùng rác để thấy ngay việc vừa tạo
-      if (activeTab === "completed" || activeTab === "trash") {
-        setActiveTab("in_progress");
-      }
-    } catch {
-      // Toast lỗi đã được xử lý trong hook useTasks
+  const handleCreateTask = async (input: CreateTaskInput) => {
+    await createTask(input);
+    // Tự động chuyển sang tab Đang làm nếu đang ở tab Đã hoàn thành hoặc Thùng rác để thấy ngay việc vừa tạo
+    if (activeTab === "completed" || activeTab === "trash") {
+      setActiveTab("in_progress");
     }
   };
 
@@ -178,24 +140,36 @@ export function TasksWorkspace() {
           </div>
         </div>
 
-        {/* Thống kê tiến độ hoàn thành */}
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-card border border-border/70 shadow-xs self-start sm:self-auto">
-          <div className="space-y-1 min-w-[130px]">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-muted-foreground">Tiến độ</span>
-              <span className="font-bold text-emerald-500 tabular-nums">
-                {completedCount}/{totalCount} ({completionRate}%)
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-              <motion.div
-                initial={false}
-                animate={{ width: `${completionRate}%` }}
-                transition={{ duration: 0.35, ease: "easeOut" }}
-                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
-              />
+        {/* Cụm Tiến độ + Nút Thêm công việc gọn gàng */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-card border border-border/70 shadow-xs flex-1 sm:flex-none">
+            <div className="space-y-1 min-w-[125px] w-full">
+              <div className="flex items-center justify-between text-[11px] gap-2">
+                <span className="font-semibold text-muted-foreground">Tiến độ</span>
+                <span className="font-bold text-emerald-500 tabular-nums">
+                  {completedCount}/{totalCount} ({completionRate}%)
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                <motion.div
+                  initial={false}
+                  animate={{ width: `${completionRate}%` }}
+                  transition={{ duration: 0.35, ease: "easeOut" }}
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
+                />
+              </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            id="btn-open-create-task"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="h-11 px-4 sm:px-5 rounded-2xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.97] transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 touch-manipulation whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 stroke-[2.75]" />
+            <span>Thêm công việc</span>
+          </button>
         </div>
       </div>
 
@@ -221,158 +195,8 @@ export function TasksWorkspace() {
         </div>
       )}
 
-      {/* Bố cục chính 2 cột trên PC: Trái = Panel Viết Công Việc, Phải = Tab & Danh sách */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 xl:gap-6 items-start">
-        {/* CỘT TRÁI: Panel Viết Công Việc Mới (tách biệt hoàn toàn với Panel Sửa) */}
-        <section className="xl:col-span-5 min-w-0 xl:sticky xl:top-20">
-          <div className="bg-card rounded-2xl border border-border/80 shadow-xs overflow-visible">
-            {/* Thanh tiêu đề Panel */}
-            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-border/60">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-foreground truncate">
-                    Viết công việc cần thực hiện
-                  </h2>
-                  <p className="text-[11px] text-muted-foreground truncate">
-                    Hỗ trợ bôi đen đổi chữ đậm, nghiêng, màu, danh sách...
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Nút thu gọn/mở rộng Panel chỉ hiển thị trên Mobile/Tablet */}
-                <button
-                  type="button"
-                  onClick={() => setMobilePanelOpen((prev) => !prev)}
-                  className="xl:hidden w-8 h-8 rounded-xl bg-secondary/70 hover:bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  aria-label={mobilePanelOpen ? "Thu gọn panel viết" : "Mở rộng panel viết"}
-                >
-                  {mobilePanelOpen ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Nội dung Form nhập liệu */}
-            <div className={cn(mobilePanelOpen ? "block" : "hidden xl:block")}>
-              <form onSubmit={handleCreateSubmit} className="p-4 sm:p-5 space-y-4">
-                {/* 1. Tiêu đề công việc */}
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="task-title-input"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
-                  >
-                    Tiêu đề công việc <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    ref={titleInputRef}
-                    id="task-title-input"
-                    type="text"
-                    maxLength={140}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="VD: Hoàn thiện báo cáo tuần, Gửi thiệp mời, Đi khám..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-secondary/40 hover:bg-secondary/55 focus:bg-background border border-border/80 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none text-sm font-semibold text-foreground placeholder:text-muted-foreground/60 transition-all"
-                  />
-                </div>
-
-                {/* 2. Mức độ ưu tiên */}
-                <div className="space-y-1.5">
-                  <span className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Mức độ ưu tiên
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(["low", "medium", "high"] as TaskPriority[]).map((lvl) => {
-                      const meta = TASK_PRIORITY_META[lvl];
-                      const selected = priority === lvl;
-                      return (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setPriority(lvl)}
-                          className={cn(
-                            "py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap",
-                            selected
-                              ? meta.activeClass
-                              : "bg-secondary/30 border-border/70 text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                          )}
-                        >
-                          <span className={cn("w-2 h-2 rounded-full shrink-0", meta.dotClass)} />
-                          <span>{meta.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 3. Nội dung Rich Text chuẩn Word */}
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Nội dung chi tiết (Định dạng như Word)
-                  </label>
-                  <RichTextEditor
-                    value={contentHtml}
-                    onChange={setContentHtml}
-                    onQuickSubmit={() => handleCreateSubmit()}
-                    disabled={isCreating}
-                  />
-                </div>
-
-                {/* 4. Hạn cần hoàn thành & Đặt lịch nhắc nhở qua Email */}
-                <TaskSchedulePicker
-                  dueAt={dueAt}
-                  remindAt={remindAt}
-                  reminderEnabled={reminderEnabled}
-                  onChangeDueAt={setDueAt}
-                  onChangeRemindAt={setRemindAt}
-                  onChangeReminderEnabled={setReminderEnabled}
-                  disabled={isCreating}
-                />
-
-                {/* 5. Nút Tạo công việc */}
-                <div className="flex items-center gap-2 pt-1">
-                  {(title.trim() || contentHtml || dueAt || reminderEnabled) && (
-                    <button
-                      type="button"
-                      disabled={isCreating}
-                      onClick={resetCreateForm}
-                      className="px-4 h-10 rounded-xl border border-border/80 bg-secondary/40 hover:bg-secondary text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      Xóa trắng
-                    </button>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={!title.trim() || isCreating}
-                    className="flex-1 h-10 px-4 rounded-xl gradient-brand text-white text-xs sm:text-sm font-bold shadow-soft hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
-                  >
-                    {isCreating ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Đang thêm...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4 stroke-[2.5]" />
-                        <span>Thêm công việc</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </section>
-
-        {/* CỘT PHẢI: Phân chia Tab rõ ràng + Danh sách Công việc */}
-        <section className="xl:col-span-7 min-w-0 space-y-4">
+      {/* Danh sách Công việc toàn chiều rộng, gọn gàng & thoáng đãng */}
+      <section className="min-w-0 space-y-4">
           {/* Thanh Tab + Tìm kiếm & Lọc ưu tiên */}
           <div className="bg-card rounded-2xl border border-border/80 p-3.5 sm:p-4 shadow-xs space-y-3">
             {/* 4 Tab phân loại rõ ràng (Đang làm / Đã hoàn thành / Tất cả / Thùng rác 30 ngày) */}
@@ -590,9 +414,9 @@ export function TasksWorkspace() {
                     ? `Các công việc bạn xóa sẽ được giữ tạm tại đây ${TRASH_RETENTION_DAYS} ngày để có thể khôi phục trước khi tự động xóa vĩnh viễn.`
                     : activeTab === "completed"
                       ? "Khi làm xong một công việc ở tab Đang làm, bấm nút tích xanh để lưu mốc thời gian hoàn thành tại đây."
-                      : "Hãy tạo công việc đầu tiên ở khung soạn thảo bên cạnh để bắt đầu quản lý tiến độ."}
+                      : "Bấm nút “+ Thêm công việc” để bắt đầu tạo và quản lý tiến độ công việc của bạn."}
               </p>
-              {(searchQuery || priorityFilter !== "all") && (
+              {searchQuery || priorityFilter !== "all" ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -603,7 +427,16 @@ export function TasksWorkspace() {
                 >
                   Đặt lại bộ lọc
                 </button>
-              )}
+              ) : activeTab !== "trash" && activeTab !== "completed" ? (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl gradient-brand text-white text-xs font-bold shadow-soft hover:opacity-95 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Thêm công việc mới</span>
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="space-y-3">
@@ -623,8 +456,16 @@ export function TasksWorkspace() {
               </AnimatePresence>
             </div>
           )}
-        </section>
-      </div>
+      </section>
+
+      {/* Panel Tạo công việc mới có hiệu ứng animation mượt mà */}
+      <CreateTaskModal
+        open={isCreateModalOpen}
+        isCreating={isCreating}
+        onClose={() => setIsCreateModalOpen(false)}
+        onCreate={handleCreateTask}
+      />
+
       {/* Panel Chỉnh sửa công việc riêng biệt (Modal) */}
       <EditTaskModal
         task={editingTask}
