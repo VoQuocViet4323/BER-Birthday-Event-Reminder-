@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
   CircleDashed,
   ClipboardList,
   Database,
+  Filter,
   Plus,
   Search,
   Trash2,
@@ -60,6 +63,41 @@ export function TasksWorkspace() {
   const [activeTab, setActiveTab] = useState<TaskTab>("in_progress");
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">("all");
+  const [isPriorityMenuOpen, setIsPriorityMenuOpen] = useState(false);
+  const priorityMenuRef = useRef<HTMLDivElement>(null);
+
+  // Đóng menu lọc mức độ ưu tiên khi bấm ra ngoài hoặc nhấn Escape
+  useEffect(() => {
+    if (!isPriorityMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (priorityMenuRef.current && !priorityMenuRef.current.contains(e.target as Node)) {
+        setIsPriorityMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsPriorityMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isPriorityMenuOpen]);
+
+  const PRIORITY_FILTER_OPTIONS: {
+    id: TaskPriority | "all";
+    label: string;
+    shortLabel: string;
+    dotClass?: string;
+  }[] = [
+    { id: "all", label: "Mọi mức ưu tiên", shortLabel: "Mọi mức" },
+    { id: "high", label: "Ưu tiên cao", shortLabel: "Cao", dotClass: "bg-rose-500" },
+    { id: "medium", label: "Trung bình", shortLabel: "Trung bình", dotClass: "bg-amber-500" },
+    { id: "low", label: "Thấp", shortLabel: "Thấp", dotClass: "bg-sky-500" },
+  ];
+  const activePriorityOption =
+    PRIORITY_FILTER_OPTIONS.find((o) => o.id === priorityFilter) || PRIORITY_FILTER_OPTIONS[0];
 
   const visibleTasks = useMemo(
     () =>
@@ -305,9 +343,9 @@ export function TasksWorkspace() {
               </button>
             </div>
 
-            {/* Ô tìm kiếm + Lọc nhanh mức ưu tiên */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="relative flex-1">
+            {/* Ô tìm kiếm + Dropdown lọc mức ưu tiên gọn gàng trên cùng 1 hàng */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                 <input
                   type="text"
@@ -328,29 +366,79 @@ export function TasksWorkspace() {
                 )}
               </div>
 
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
-                {(
-                  [
-                    { id: "all", label: "Mọi mức" },
-                    { id: "high", label: "Cao" },
-                    { id: "medium", label: "TB" },
-                    { id: "low", label: "Thấp" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setPriorityFilter(item.id)}
+              {/* Dropdown chọn mức ưu tiên */}
+              <div ref={priorityMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPriorityMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={isPriorityMenuOpen}
+                  className={cn(
+                    "h-9 px-3 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation",
+                    priorityFilter !== "all" || isPriorityMenuOpen
+                      ? "bg-primary/15 border-primary/45 text-primary"
+                      : "bg-secondary/40 border-border/70 text-foreground/90 hover:bg-secondary/75"
+                  )}
+                >
+                  {activePriorityOption.dotClass ? (
+                    <span className={cn("w-2 h-2 rounded-full shrink-0", activePriorityOption.dotClass)} />
+                  ) : (
+                    <Filter className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span>{activePriorityOption.shortLabel}</span>
+                  <ChevronDown
                     className={cn(
-                      "h-9 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap",
-                      priorityFilter === item.id
-                        ? "bg-primary/15 border-primary/40 text-primary"
-                        : "bg-secondary/35 border-border/60 text-muted-foreground hover:text-foreground hover:bg-secondary/70"
+                      "w-3.5 h-3.5 shrink-0 transition-transform duration-200",
+                      isPriorityMenuOpen && "rotate-180"
                     )}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {isPriorityMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                      transition={{ duration: 0.15, ease: "easeOut" }}
+                      role="listbox"
+                      aria-label="Lọc theo mức độ ưu tiên"
+                      className="absolute right-0 top-full mt-1.5 w-44 z-30 rounded-xl bg-card border border-border shadow-xl p-1 space-y-0.5"
+                    >
+                      {PRIORITY_FILTER_OPTIONS.map((opt) => {
+                        const isSelected = priorityFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              setPriorityFilter(opt.id);
+                              setIsPriorityMenuOpen(false);
+                            }}
+                            className={cn(
+                              "w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation",
+                              isSelected
+                                ? "bg-primary/15 text-primary font-bold"
+                                : "text-foreground/90 hover:bg-secondary font-medium"
+                            )}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              {opt.dotClass ? (
+                                <span className={cn("w-2 h-2 rounded-full shrink-0", opt.dotClass)} />
+                              ) : (
+                                <Filter className="w-3 h-3 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="truncate">{opt.label}</span>
+                            </span>
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
           </div>
