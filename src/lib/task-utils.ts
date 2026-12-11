@@ -287,7 +287,10 @@ export function filterAndSortTasks(
       const inBody = (item.content_text || extractPlainTextFromHtml(item.content_html))
         .toLowerCase()
         .includes(cleanQuery);
-      if (!inTitle && !inBody) return false;
+      const inAttachments = (item.attachments || []).some((att) =>
+        att.name.toLowerCase().includes(cleanQuery)
+      );
+      if (!inTitle && !inBody && !inAttachments) return false;
     }
     return true;
   });

@@ -19,6 +19,15 @@ import {
   formatTaskReminderSubject,
   generateTaskReminderEmailHtml,
 } from "../lib/email/template-builder";
+import {
+  detectAttachmentKind,
+  formatAttachmentSize,
+  getAttachmentBadgeTheme,
+  getAttachmentExtension,
+  isBlockedExecutableFile,
+  normalizeTaskAttachments,
+  sanitizeStorageFileName,
+} from "../lib/task-attachments";
 import { TaskItem } from "../types/tasks";
 
 const makeTask = (overrides: Partial<TaskItem>): TaskItem => ({
@@ -449,6 +458,88 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
           now
         )
       ).toBe(false);
+    });
+  });
+
+  describe("Task Attachments (Tải ảnh & tệp tin đính kèm)", () => {
+    it("detectAttachmentKind & getAttachmentExtension phân loại chính xác ảnh vs tài liệu", () => {
+      expect(detectAttachmentKind({ name: "photo.jpg", type: "image/jpeg" })).toBe("image");
+      expect(detectAttachmentKind({ name: "screenshot.WEBP" })).toBe("image");
+      expect(detectAttachmentKind({ name: "hop-dong.pdf", type: "application/pdf" })).toBe("file");
+      expect(detectAttachmentKind({ name: "bao-cao.docx" })).toBe("file");
+      expect(getAttachmentExtension("hop-dong-starlink.pdf")).toBe("PDF");
+      expect(getAttachmentExtension("README")).toBe("FILE");
+    });
+
+    it("isBlockedExecutableFile chặn các tệp thực thi nguy hiểm và cho phép tài liệu hợp lệ", () => {
+      expect(isBlockedExecutableFile("virus.exe")).toBe(true);
+      expect(isBlockedExecutableFile("script.bat")).toBe(true);
+      expect(isBlockedExecutableFile("run.ps1")).toBe(true);
+      expect(isBlockedExecutableFile("hop-dong.pdf")).toBe(false);
+      expect(isBlockedExecutableFile("bang-luong.xlsx")).toBe(false);
+      expect(isBlockedExecutableFile("anh-chup.png")).toBe(false);
+    });
+
+    it("formatAttachmentSize & sanitizeStorageFileName chuẩn hóa dung lượng và tên tệp tiếng Việt", () => {
+      expect(formatAttachmentSize(512)).toBe("512 B");
+      expect(formatAttachmentSize(2560)).toBe("2.5 KB");
+      expect(formatAttachmentSize(3 * 1024 * 1024)).toBe("3.0 MB");
+      expect(sanitizeStorageFileName("Hợp đồng thanh toán (Đợt 1).pdf")).toBe(
+        "Hop_dong_thanh_toan_Dot_1_.pdf"
+      );
+      expect(getAttachmentBadgeTheme("ke-hoach.xlsx").ext).toBe("XLSX");
+      expect(getAttachmentBadgeTheme("de-xuat.pdf").label).toBe("Tài liệu PDF");
+    });
+
+    it("normalizeTaskAttachments lọc bỏ URL nguy hiểm (javascript:) và giữ dữ liệu hợp lệ", () => {
+      const normalized = normalizeTaskAttachments([
+        {
+          id: "a1",
+          name: "hop-dong.pdf",
+          url: "https://example.supabase.co/storage/v1/object/public/task-attachments/u1/hop-dong.pdf",
+          type: "application/pdf",
+          size: 102400,
+          kind: "file",
+        },
+        {
+          id: "a2",
+          name: "xss.html",
+          url: "javascript:alert(1)",
+          type: "text/html",
+          size: 50,
+          kind: "file",
+        },
+        {
+          id: "a3",
+          name: "anh.png",
+          url: "data:image/png;base64,iVBORw0KGgo=",
+          type: "image/png",
+          size: 2048,
+        },
+      ]);
+
+      expect(normalized).toHaveLength(2);
+      expect(normalized[0].id).toBe("a1");
+      expect(normalized[1].kind).toBe("image");
+    });
+
+    it("filterAndSortTasks hỗ trợ tìm kiếm công việc theo tên tệp đính kèm", () => {
+      const taskWithFile = makeTask({
+        id: "with-file",
+        title: "Chờ duyệt hồ sơ",
+        attachments: [
+          {
+            id: "f1",
+            name: "HopDong_STARLINK_2026.pdf",
+            url: "https://example.com/file.pdf",
+            type: "application/pdf",
+            size: 50000,
+            kind: "file",
+          },
+        ],
+      });
+      const res = filterAndSortTasks([taskWithFile], { tab: "all", query: "starlink_2026" });
+      expect(res.map((t) => t.id)).toEqual(["with-file"]);
     });
   });
 });

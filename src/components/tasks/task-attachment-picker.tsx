@@ -1,0 +1,376 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import {
+  Download,
+  FileText,
+  FileUp,
+  ImagePlus,
+  Loader2,
+  Paperclip,
+  UploadCloud,
+  X,
+  ZoomIn,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { TaskAttachment } from "@/types/tasks";
+import {
+  formatAttachmentSize,
+  getAttachmentBadgeTheme,
+  MAX_TASK_ATTACHMENTS,
+  MAX_TASK_FILE_SIZE_BYTES,
+  triggerAttachmentDownload,
+  uploadTaskAttachmentWithFallback,
+} from "@/lib/task-attachments";
+import { useToast } from "@/components/ui/toast";
+import { TaskAttachmentLightbox } from "./task-attachment-lightbox";
+import { cn } from "@/lib/utils";
+
+interface TaskAttachmentPickerProps {
+  attachments: TaskAttachment[];
+  onChange: (next: TaskAttachment[]) => void;
+  onUploadingChange?: (uploading: boolean) => void;
+  disabled?: boolean;
+}
+
+export function TaskAttachmentPicker({
+  attachments,
+  onChange,
+  onUploadingChange,
+  disabled = false,
+}: TaskAttachmentPickerProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const { toast } = useToast();
+
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const images = useMemo(
+    () => attachments.filter((item) => item.kind === "image"),
+    [attachments]
+  );
+  const files = useMemo(
+    () => attachments.filter((item) => item.kind !== "image"),
+    [attachments]
+  );
+
+  const isUploading = uploadProgress !== null;
+  const remainingSlots = Math.max(0, MAX_TASK_ATTACHMENTS - attachments.length);
+  const isAtLimit = remainingSlots === 0;
+
+  const processFiles = async (fileList: FileList | File[]) => {
+    if (disabled || isUploading) return;
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+
+    if (remainingSlots <= 0) {
+      toast({
+        title: `Tối đa ${MAX_TASK_ATTACHMENTS} tệp/ảnh cho mỗi công việc.`,
+        variant: "warning",
+      });
+      return;
+    }
+
+    const filesToUpload = incoming.slice(0, remainingSlots);
+    if (incoming.length > remainingSlots) {
+      toast({
+        title: `Chỉ tải thêm tối đa ${remainingSlots} tệp (giới hạn ${MAX_TASK_ATTACHMENTS} tệp/công việc).`,
+        variant: "warning",
+      });
+    }
+
+    setUploadProgress({ done: 0, total: filesToUpload.length });
+    onUploadingChange?.(true);
+
+    try {
+      let userId: string | null = null;
+      try {
+        const { data } = await supabase.auth.getSession();
+        userId = data?.session?.user?.id || null;
+      } catch {
+        userId = null;
+      }
+
+      const uploaded: TaskAttachment[] = [];
+      let completed = 0;
+
+      for (const file of filesToUpload) {
+        try {
+          const item = await uploadTaskAttachmentWithFallback(supabase, userId, file);
+          uploaded.push(item);
+        } catch (err: any) {
+          toast({
+            title: err?.message || `Không thể tải lên "${file.name}"`,
+            variant: "error",
+          });
+        } finally {
+          completed += 1;
+          setUploadProgress({ done: completed, total: filesToUpload.length });
+        }
+      }
+
+      if (uploaded.length > 0) {
+        onChange([...attachments, ...uploaded]);
+      }
+    } finally {
+      setUploadProgress(null);
+      onUploadingChange?.(false);
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      processFiles(e.target.files);
+    }
+    // Reset value để có thể chọn lại cùng 1 tệp nếu vừa xóa
+    e.target.value = "";
+  };
+
+  const handleRemove = (id: string) => {
+    if (disabled || isUploading) return;
+    onChange(attachments.filter((item) => item.id !== id));
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!disabled && !isUploading && !isAtLimit) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (disabled || isUploading) return;
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      processFiles(e.dataTransfer.files);
+    }
+  };
+
+  return (
+    <>
+      <div
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={cn(
+          "rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-all",
+          isDragging
+            ? "border-primary bg-primary/[0.07] ring-2 ring-primary/20"
+            : "border-border/80 bg-secondary/20"
+        )}
+      >
+        {/* Header & 2 nút hành động chính: Tải ảnh / Tải file */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Paperclip className="w-4 h-4 text-primary shrink-0" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              Ảnh & tệp đính kèm
+            </span>
+            <span
+              className={cn(
+                "px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums border",
+                attachments.length > 0
+                  ? "bg-primary/12 text-primary border-primary/25"
+                  : "bg-secondary/70 text-muted-foreground border-border/60"
+              )}
+            >
+              {attachments.length}/{MAX_TASK_ATTACHMENTS}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={disabled || isUploading || isAtLimit}
+              onClick={() => imageInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/18 text-primary text-xs font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Tải ảnh</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled || isUploading || isAtLimit}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/18 text-sky-600 dark:text-sky-400 text-xs font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              <FileUp className="w-3.5 h-3.5 shrink-0" />
+              <span>Tải file</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Input ẩn cho Ảnh và Tệp */}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={handleInputChange}
+          aria-label="Chọn hình ảnh đính kèm"
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.zip,.rar,.7z,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/*,audio/*,video/*"
+          multiple
+          className="hidden"
+          onChange={handleInputChange}
+          aria-label="Chọn tệp tin đính kèm"
+        />
+
+        {/* Thanh trạng thái đang tải lên */}
+        {isUploading && uploadProgress && (
+          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-primary/10 border border-primary/25 text-xs text-primary font-semibold">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>
+              Đang xử lý & tải lên ({uploadProgress.done}/{uploadProgress.total})...
+            </span>
+          </div>
+        )}
+
+        {/* Vùng gợi ý kéo thả gọn gàng khi chưa có tệp nào */}
+        {attachments.length === 0 && !isUploading && (
+          <div
+            onClick={() => !disabled && fileInputRef.current?.click()}
+            className="rounded-xl border border-dashed border-border/80 hover:border-primary/45 bg-background/40 hover:bg-background/70 px-3 py-3.5 text-center transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-center gap-2 text-muted-foreground">
+              <UploadCloud className="w-4 h-4 text-primary/80 shrink-0" />
+              <span className="text-xs font-medium text-foreground/80">
+                {isDragging
+                  ? "Thả ảnh hoặc tệp vào đây để đính kèm"
+                  : "Kéo thả ảnh / tài liệu vào đây hoặc chọn nút bên trên"}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground/80 mt-1">
+              Hỗ trợ Ảnh, PDF, Word, Excel, PowerPoint, ZIP... (Tối đa{" "}
+              {formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}/tệp)
+            </p>
+          </div>
+        )}
+
+        {/* Lưới xem trước Hình ảnh đã đính kèm */}
+        {images.length > 0 && (
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+            {images.map((img, idx) => (
+              <div
+                key={img.id}
+                className="group/thumb relative aspect-square rounded-xl overflow-hidden border border-border/80 bg-secondary/40"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  className="w-full h-full block cursor-pointer focus:outline-none"
+                  title={`Xem ảnh ${img.name}`}
+                >
+                  <img
+                    src={img.url}
+                    alt={img.name}
+                    className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/30 transition-colors flex items-center justify-center">
+                    <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover/thumb:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={disabled || isUploading}
+                  onClick={() => handleRemove(img.id)}
+                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 hover:bg-rose-500 text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer touch-manipulation"
+                  title="Gỡ ảnh này"
+                  aria-label={`Gỡ ảnh ${img.name}`}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Danh sách Tệp tài liệu đã đính kèm */}
+        {files.length > 0 && (
+          <div className="space-y-1.5">
+            {files.map((file) => {
+              const theme = getAttachmentBadgeTheme(file.name, file.type);
+              return (
+                <div
+                  key={file.id}
+                  className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border border-border/75 bg-background/60 hover:bg-background/90 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        "inline-flex items-center justify-center px-2 py-1 rounded-lg border text-[10px] font-extrabold tracking-wide shrink-0 min-w-[44px]",
+                        theme.badgeClass
+                      )}
+                    >
+                      {theme.ext}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-foreground truncate" title={file.name}>
+                        {file.name}
+                      </p>
+                      <p className="text-[10.5px] text-muted-foreground flex items-center gap-1.5">
+                        <FileText className="w-3 h-3 shrink-0" />
+                        <span>{theme.label}</span>
+                        <span>•</span>
+                        <span className="tabular-nums">{formatAttachmentSize(file.size)}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => triggerAttachmentDownload(file)}
+                      className="w-7 h-7 rounded-lg hover:bg-secondary text-muted-foreground hover:text-primary flex items-center justify-center transition-colors cursor-pointer"
+                      title="Tải xuống / Xem tệp"
+                      aria-label={`Tải tệp ${file.name}`}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled || isUploading}
+                      onClick={() => handleRemove(file.id)}
+                      className="w-7 h-7 rounded-lg hover:bg-rose-500/15 text-muted-foreground hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+                      title="Gỡ tệp này"
+                      aria-label={`Gỡ tệp ${file.name}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <TaskAttachmentLightbox
+        images={images}
+        initialIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
+    </>
+  );
+}

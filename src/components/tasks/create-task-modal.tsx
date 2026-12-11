@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
-import { CreateTaskInput, TaskPriority } from "@/types/tasks";
+import { CreateTaskInput, TaskAttachment, TaskPriority } from "@/types/tasks";
 import { TASK_PRIORITY_META } from "@/lib/task-utils";
 import { RichTextEditor } from "./rich-text-editor";
+import { TaskAttachmentPicker } from "./task-attachment-picker";
 import { TaskSchedulePicker } from "./task-schedule-picker";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,8 @@ export function CreateTaskModal({
   const [dueAt, setDueAt] = useState<string | null>(null);
   const [remindAt, setRemindAt] = useState<string | null>(null);
   const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [editorResetKey, setEditorResetKey] = useState(0);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -54,7 +57,7 @@ export function CreateTaskModal({
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isCreating) {
+      if (e.key === "Escape" && !isCreating && !isUploadingFiles) {
         onClose();
       }
     };
@@ -63,7 +66,7 @@ export function CreateTaskModal({
       document.body.style.overflow = originalOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, isCreating, onClose]);
+  }, [open, isCreating, isUploadingFiles, onClose]);
 
   if (!mounted || typeof document === "undefined") return null;
 
@@ -74,13 +77,14 @@ export function CreateTaskModal({
     setDueAt(null);
     setRemindAt(null);
     setReminderEnabled(false);
+    setAttachments([]);
     setEditorResetKey((k) => k + 1);
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanTitle = title.trim();
-    if (!cleanTitle || isCreating) return;
+    if (!cleanTitle || isCreating || isUploadingFiles) return;
     try {
       await onCreate({
         title: cleanTitle,
@@ -89,6 +93,7 @@ export function CreateTaskModal({
         due_at: dueAt,
         remind_at: reminderEnabled ? remindAt : null,
         reminder_enabled: Boolean(reminderEnabled && remindAt),
+        attachments,
       });
       resetForm();
       setTimeout(() => {
@@ -99,7 +104,9 @@ export function CreateTaskModal({
     }
   };
 
-  const hasDraft = Boolean(title.trim() || contentHtml || dueAt || reminderEnabled);
+  const hasDraft = Boolean(
+    title.trim() || contentHtml || dueAt || reminderEnabled || attachments.length > 0
+  );
 
   return createPortal(
     <AnimatePresence>
@@ -111,7 +118,7 @@ export function CreateTaskModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
           onClick={() => {
-            if (!isCreating) onClose();
+            if (!isCreating && !isUploadingFiles) onClose();
           }}
           className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
@@ -142,7 +149,7 @@ export function CreateTaskModal({
 
               <button
                 type="button"
-                disabled={isCreating}
+                disabled={isCreating || isUploadingFiles}
                 onClick={onClose}
                 className="w-8 h-8 rounded-full hover:bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer disabled:opacity-50"
                 aria-label="Đóng panel thêm công việc"
@@ -212,13 +219,21 @@ export function CreateTaskModal({
                     key={editorResetKey}
                     value={contentHtml}
                     onChange={setContentHtml}
-                    minHeightClass="min-h-[160px]"
+                    minHeightClass="min-h-[150px]"
                     onQuickSubmit={() => handleSubmit()}
                     disabled={isCreating}
                   />
                 </div>
 
-                {/* 4. Hạn hoàn thành & Nhắc nhở Email */}
+                {/* 4. Đính kèm Ảnh & Tệp tin */}
+                <TaskAttachmentPicker
+                  attachments={attachments}
+                  onChange={setAttachments}
+                  onUploadingChange={setIsUploadingFiles}
+                  disabled={isCreating}
+                />
+
+                {/* 5. Hạn hoàn thành & Nhắc nhở Email */}
                 <TaskSchedulePicker
                   dueAt={dueAt}
                   remindAt={remindAt}
@@ -258,13 +273,13 @@ export function CreateTaskModal({
                     type="submit"
                     id="btn-create-task-submit"
                     isSubmitting={isCreating}
-                    disabled={!title.trim() || isCreating}
-                    idleText="Thêm công việc"
+                    disabled={!title.trim() || isCreating || isUploadingFiles}
+                    idleText={isUploadingFiles ? "Đang tải tệp..." : "Thêm công việc"}
                     loadingText="Đang thêm..."
                     successText="Đã thêm!"
                     btnWidth="160px"
                     btnHeight="42px"
-                    className={cn(!title.trim() && "opacity-55")}
+                    className={cn((!title.trim() || isUploadingFiles) && "opacity-55")}
                   />
                 </div>
               </div>

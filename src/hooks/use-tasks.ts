@@ -16,6 +16,10 @@ import {
   sanitizeTaskHtml,
   TRASH_RETENTION_DAYS,
 } from "@/lib/task-utils";
+import {
+  deleteTaskAttachmentsFromStorage,
+  normalizeTaskAttachments,
+} from "@/lib/task-attachments";
 import { useToast } from "@/components/ui/toast";
 
 const LOCAL_TASKS_PREFIX = "ber-tasks-v1";
@@ -69,7 +73,8 @@ function isMissingTasksColumnError(err: any): boolean {
     msg.includes("remind_at") ||
     msg.includes("reminder_enabled") ||
     msg.includes("reminder_sent_at") ||
-    msg.includes("deleted_at")
+    msg.includes("deleted_at") ||
+    msg.includes("attachments")
   );
 }
 
@@ -177,9 +182,12 @@ export function useTasks() {
       }
 
       setUsingLocalFallback(false);
-      const list = ((data || []) as TaskItem[]).filter(
-        (t) => !isTrashTaskExpired(t.deleted_at, now)
-      );
+      const list = ((data || []) as TaskItem[])
+        .filter((t) => !isTrashTaskExpired(t.deleted_at, now))
+        .map((t) => ({
+          ...t,
+          attachments: normalizeTaskAttachments((t as any).attachments),
+        }));
       writeLocalTasks(currentUserId, list);
       return list;
     },
@@ -198,6 +206,7 @@ export function useTasks() {
       const dueAt = input.due_at || null;
       const reminderEnabled = Boolean(input.reminder_enabled && input.remind_at);
       const remindAt = reminderEnabled ? input.remind_at || null : null;
+      const attachments = normalizeTaskAttachments(input.attachments);
 
       const newLocalItem: TaskItem = {
         id: generateLocalId(),
@@ -211,6 +220,7 @@ export function useTasks() {
         remind_at: remindAt,
         reminder_enabled: reminderEnabled,
         reminder_sent_at: null,
+        attachments,
         created_at: nowIso,
         completed_at: null,
         updated_at: nowIso,
@@ -232,6 +242,7 @@ export function useTasks() {
         due_at: dueAt,
         remind_at: remindAt,
         reminder_enabled: reminderEnabled,
+        attachments,
       };
 
       let { data, error } = await (supabase as any)
@@ -240,18 +251,43 @@ export function useTasks() {
         .select("*")
         .single();
 
-      // Nếu DB chưa chạy migration 027 (chưa có cột due_at/remind_at), fallback lưu bản cơ bản tránh lỗi
+      // Nếu DB chưa chạy migration mới (chưa có cột attachments hoặc due_at/remind_at), fallback an toàn tránh lỗi
       if (error && isMissingTasksColumnError(error)) {
-        const { due_at: _d, remind_at: _r, reminder_enabled: _re, ...basePayload } = fullPayload;
-        const retry = await (supabase as any)
-          .from("tasks")
-          .insert(basePayload as any)
-          .select("*")
-          .single();
-        data = retry.data
-          ? { ...retry.data, due_at: dueAt, remind_at: remindAt, reminder_enabled: reminderEnabled }
-          : null;
-        error = retry.error;
+        const errMsg = String(error.message || "").toLowerCase();
+        if (errMsg.includes("attachments")) {
+          const { attachments: _att, ...withoutAttachments } = fullPayload;
+          const retry = await (supabase as any)
+            .from("tasks")
+            .insert(withoutAttachments as any)
+            .select("*")
+            .single();
+          data = retry.data ? { ...retry.data, attachments } : null;
+          error = retry.error;
+        }
+        if (error && isMissingTasksColumnError(error)) {
+          const {
+            due_at: _d,
+            remind_at: _r,
+            reminder_enabled: _re,
+            attachments: _att,
+            ...basePayload
+          } = fullPayload;
+          const retry = await (supabase as any)
+            .from("tasks")
+            .insert(basePayload as any)
+            .select("*")
+            .single();
+          data = retry.data
+            ? {
+                ...retry.data,
+                due_at: dueAt,
+                remind_at: remindAt,
+                reminder_enabled: reminderEnabled,
+                attachments,
+              }
+            : null;
+          error = retry.error;
+        }
       }
 
       if (error) {
@@ -328,6 +364,9 @@ export function useTasks() {
       if (input.reminder_sent_at !== undefined) {
         patch.reminder_sent_at = input.reminder_sent_at;
       }
+      if (input.attachments !== undefined) {
+        patch.attachments = normalizeTaskAttachments(input.attachments);
+      }
 
       const currentList = queryClient.getQueryData<TaskItem[]>(queryKey) || readLocalTasks(currentUserId);
       const existing = currentList.find((t) => t.id === id);
@@ -359,22 +398,38 @@ export function useTasks() {
         .single();
 
       if (error && isMissingTasksColumnError(error)) {
-        const {
-          due_at: _d,
-          remind_at: _r,
-          reminder_enabled: _re,
-          reminder_sent_at: _rs,
-          ...basePatch
-        } = patch;
-        const retry = await (supabase as any)
-          .from("tasks")
-          .update(basePatch as any)
-          .eq("id", id)
-          .eq("user_id", currentUserId)
-          .select("*")
-          .single();
-        data = retry.data ? { ...retry.data, ...patch } : null;
-        error = retry.error;
+        const errMsg = String(error.message || "").toLowerCase();
+        if (errMsg.includes("attachments")) {
+          const { attachments: _att, ...withoutAttachments } = patch;
+          const retry = await (supabase as any)
+            .from("tasks")
+            .update(withoutAttachments as any)
+            .eq("id", id)
+            .eq("user_id", currentUserId)
+            .select("*")
+            .single();
+          data = retry.data ? { ...retry.data, ...patch } : null;
+          error = retry.error;
+        }
+        if (error && isMissingTasksColumnError(error)) {
+          const {
+            due_at: _d,
+            remind_at: _r,
+            reminder_enabled: _re,
+            reminder_sent_at: _rs,
+            attachments: _att,
+            ...basePatch
+          } = patch;
+          const retry = await (supabase as any)
+            .from("tasks")
+            .update(basePatch as any)
+            .eq("id", id)
+            .eq("user_id", currentUserId)
+            .select("*")
+            .single();
+          data = retry.data ? { ...retry.data, ...patch } : null;
+          error = retry.error;
+        }
       }
 
       if (error) {
@@ -668,6 +723,10 @@ export function useTasks() {
       if (error && !isMissingTasksTableError(error)) {
         throw error;
       }
+      // Dọn tệp đính kèm trên Supabase Storage (không chặn UX nếu lỗi mạng nhẹ)
+      if (task.attachments && task.attachments.length > 0) {
+        deleteTaskAttachmentsFromStorage(supabase, task.attachments).catch(() => {});
+      }
       return task;
     },
     onMutate: async (task) => {
@@ -696,6 +755,11 @@ export function useTasks() {
   // 7. Dọn sạch toàn bộ Thùng rác ngay lập tức
   const emptyTrashMutation = useMutation({
     mutationFn: async () => {
+      const currentList = queryClient.getQueryData<TaskItem[]>(queryKey) || readLocalTasks(currentUserId);
+      const trashedAttachments = currentList
+        .filter((t) => Boolean(t.deleted_at))
+        .flatMap((t) => t.attachments || []);
+
       if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
         const next = readLocalTasks(currentUserId).filter((t) => !t.deleted_at);
         writeLocalTasks(currentUserId, next);
@@ -710,6 +774,9 @@ export function useTasks() {
 
       if (error && !isMissingTasksTableError(error) && !isMissingTasksColumnError(error)) {
         throw error;
+      }
+      if (trashedAttachments.length > 0) {
+        deleteTaskAttachmentsFromStorage(supabase, trashedAttachments).catch(() => {});
       }
     },
     onMutate: async () => {

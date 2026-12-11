@@ -1,6 +1,18 @@
 export type TaskStatus = "in_progress" | "completed";
 export type TaskPriority = "low" | "medium" | "high";
 export type TaskTab = "in_progress" | "completed" | "all" | "trash";
+export type TaskAttachmentKind = "image" | "file";
+
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  url: string;
+  type: string;
+  size: number;
+  kind: TaskAttachmentKind;
+  storage_path?: string;
+  uploaded_at?: string;
+}
 
 export interface TaskItem {
   id: string;
@@ -22,6 +34,8 @@ export interface TaskItem {
   reminder_sent_at?: string | null;
   /** Thời điểm xóa tạm thời vào Thùng rác (tự động xóa vĩnh viễn sau 30 ngày) */
   deleted_at?: string | null;
+  /** Danh sách hình ảnh & tệp tin đính kèm công việc */
+  attachments?: TaskAttachment[];
   created_at: string;
   completed_at: string | null;
   updated_at: string;
@@ -34,6 +48,7 @@ export interface CreateTaskInput {
   due_at?: string | null;
   remind_at?: string | null;
   reminder_enabled?: boolean;
+  attachments?: TaskAttachment[];
 }
 
 export interface UpdateTaskInput {
@@ -47,4 +62,5 @@ export interface UpdateTaskInput {
   reminder_enabled?: boolean;
   reminder_sent_at?: string | null;
   deleted_at?: string | null;
+  attachments?: TaskAttachment[];
 }

@@ -9,9 +9,11 @@ import {
   PencilLine,
   X,
 } from "lucide-react";
-import { TaskItem, TaskPriority, UpdateTaskInput } from "@/types/tasks";
+import { TaskAttachment, TaskItem, TaskPriority, UpdateTaskInput } from "@/types/tasks";
 import { formatTaskDateTime, TASK_PRIORITY_META } from "@/lib/task-utils";
+import { normalizeTaskAttachments } from "@/lib/task-attachments";
 import { RichTextEditor } from "./rich-text-editor";
+import { TaskAttachmentPicker } from "./task-attachment-picker";
 import { TaskSchedulePicker } from "./task-schedule-picker";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
@@ -36,6 +38,8 @@ export function EditTaskModal({
   const [dueAt, setDueAt] = useState<string | null>(null);
   const [remindAt, setRemindAt] = useState<string | null>(null);
   const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
 
@@ -52,6 +56,7 @@ export function EditTaskModal({
     setDueAt(task.due_at || null);
     setRemindAt(task.remind_at || null);
     setReminderEnabled(Boolean(task.reminder_enabled));
+    setAttachments(normalizeTaskAttachments(task.attachments));
     const timer = setTimeout(() => {
       titleInputRef.current?.focus();
     }, 80);
@@ -64,7 +69,7 @@ export function EditTaskModal({
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSaving) {
+      if (e.key === "Escape" && !isSaving && !isUploadingFiles) {
         onClose();
       }
     };
@@ -73,13 +78,13 @@ export function EditTaskModal({
       document.body.style.overflow = originalOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [task, isSaving, onClose]);
+  }, [task, isSaving, isUploadingFiles, onClose]);
 
   if (!mounted || typeof document === "undefined") return null;
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!task || !title.trim() || isSaving) return;
+    if (!task || !title.trim() || isSaving || isUploadingFiles) return;
     try {
       await onSave(task.id, {
         title: title.trim(),
@@ -88,6 +93,7 @@ export function EditTaskModal({
         due_at: dueAt,
         remind_at: reminderEnabled ? remindAt : null,
         reminder_enabled: Boolean(reminderEnabled && remindAt),
+        attachments,
       });
       setTimeout(() => {
         onClose();
@@ -111,7 +117,7 @@ export function EditTaskModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={() => {
-            if (!isSaving) onClose();
+            if (!isSaving && !isUploadingFiles) onClose();
           }}
           className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
@@ -159,7 +165,7 @@ export function EditTaskModal({
 
               <button
                 type="button"
-                disabled={isSaving}
+                disabled={isSaving || isUploadingFiles}
                 onClick={onClose}
                 className="w-8 h-8 rounded-full hover:bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer disabled:opacity-50"
                 aria-label="Đóng panel chỉnh sửa"
@@ -229,13 +235,21 @@ export function EditTaskModal({
                     key={task.id}
                     value={contentHtml}
                     onChange={setContentHtml}
-                    minHeightClass="min-h-[180px]"
+                    minHeightClass="min-h-[160px]"
                     onQuickSubmit={() => handleSubmit()}
                     disabled={isSaving}
                   />
                 </div>
 
-                {/* 4. Hạn hoàn thành & Nhắc nhở Email */}
+                {/* 4. Đính kèm Ảnh & Tệp tin */}
+                <TaskAttachmentPicker
+                  attachments={attachments}
+                  onChange={setAttachments}
+                  onUploadingChange={setIsUploadingFiles}
+                  disabled={isSaving}
+                />
+
+                {/* 5. Hạn hoàn thành & Nhắc nhở Email */}
                 <TaskSchedulePicker
                   dueAt={dueAt}
                   remindAt={remindAt}
@@ -262,13 +276,13 @@ export function EditTaskModal({
                   type="submit"
                   id="btn-save-edit-task"
                   isSubmitting={isSaving}
-                  disabled={!title.trim() || isSaving}
-                  idleText="Lưu thay đổi"
+                  disabled={!title.trim() || isSaving || isUploadingFiles}
+                  idleText={isUploadingFiles ? "Đang tải tệp..." : "Lưu thay đổi"}
                   loadingText="Đang lưu..."
                   successText="Đã lưu!"
                   btnWidth="156px"
                   btnHeight="42px"
-                  className={cn(!title.trim() && "opacity-55")}
+                  className={cn((!title.trim() || isUploadingFiles) && "opacity-55")}
                 />
               </div>
             </form>

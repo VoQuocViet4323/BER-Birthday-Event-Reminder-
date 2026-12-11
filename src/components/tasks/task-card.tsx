@@ -9,11 +9,14 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   MailCheck,
+  Paperclip,
   Pencil,
   Trash2,
   Timer,
   RotateCcw,
+  ZoomIn,
 } from "lucide-react";
 import { TaskItem } from "@/types/tasks";
 import {
@@ -24,6 +27,13 @@ import {
   sanitizeTaskHtml,
   TASK_PRIORITY_META,
 } from "@/lib/task-utils";
+import {
+  formatAttachmentSize,
+  getAttachmentBadgeTheme,
+  normalizeTaskAttachments,
+  triggerAttachmentDownload,
+} from "@/lib/task-attachments";
+import { TaskAttachmentLightbox } from "./task-attachment-lightbox";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +62,7 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
   ref
 ) {
   const [isCompletingAnim, setIsCompletingAnim] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const handleCompleteWithAnimation = () => {
     if (isCompletingAnim) return;
@@ -77,6 +88,9 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
   const remindLabel = formatTaskDateTime(task.remind_at);
   const reminderSentLabel = formatTaskDateTime(task.reminder_sent_at);
   const deadlineInfo = isTrashed ? null : getTaskDeadlineInfo(task);
+  const attachments = normalizeTaskAttachments(task.attachments);
+  const imageAttachments = attachments.filter((a) => a.kind === "image");
+  const fileAttachments = attachments.filter((a) => a.kind !== "image");
   const durationLabel = isCompleted
     ? formatTaskDuration(task.created_at, task.completed_at)
     : "";
@@ -208,6 +222,88 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
               )}
               dangerouslySetInnerHTML={{ __html: safeHtml }}
             />
+          )}
+
+          {/* Ảnh & Tệp tin đính kèm của công việc */}
+          {attachments.length > 0 && (
+            <div className="space-y-2 pt-0.5">
+              {/* Lưới ảnh thu gọn (bấm xem Lightbox toàn màn hình) */}
+              {imageAttachments.length > 0 && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  {imageAttachments.slice(0, 4).map((img, idx) => {
+                    const remainingExtra = imageAttachments.length - 4;
+                    const showMoreOverlay = idx === 3 && remainingExtra > 0;
+                    return (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => setLightboxIndex(idx)}
+                        className="group/img relative w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden border border-border/80 bg-secondary/40 shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        title={`Xem ảnh ${img.name}`}
+                      >
+                        <img
+                          src={img.url}
+                          alt={img.name}
+                          loading="lazy"
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover/img:scale-105"
+                        />
+                        {showMoreOverlay ? (
+                          <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex items-center justify-center text-white text-sm font-extrabold">
+                            +{remainingExtra}
+                          </div>
+                        ) : (
+                          <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/30 transition-colors flex items-center justify-center">
+                            <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover/img:opacity-100 transition-opacity" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Danh sách tệp tin đính kèm dạng chip gọn, bấm tải xuống trực tiếp */}
+              {fileAttachments.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {fileAttachments.map((file) => {
+                    const theme = getAttachmentBadgeTheme(file.name, file.type);
+                    return (
+                      <button
+                        key={file.id}
+                        type="button"
+                        onClick={() => triggerAttachmentDownload(file)}
+                        className="group/file inline-flex items-center gap-2 max-w-full sm:max-w-[280px] pl-1.5 pr-2.5 py-1.5 rounded-xl border border-border/75 bg-secondary/35 hover:bg-secondary/75 hover:border-primary/40 transition-all text-left cursor-pointer active:scale-[0.98]"
+                        title={`Tải xuống ${file.name} (${formatAttachmentSize(file.size)})`}
+                      >
+                        <span
+                          className={cn(
+                            "inline-flex items-center justify-center px-1.5 py-0.5 rounded-md border text-[9.5px] font-extrabold shrink-0",
+                            theme.badgeClass
+                          )}
+                        >
+                          {theme.ext}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[11.5px] font-semibold text-foreground/90 truncate">
+                            {file.name}
+                          </span>
+                          <span className="block text-[10px] text-muted-foreground tabular-nums">
+                            {formatAttachmentSize(file.size)}
+                          </span>
+                        </span>
+                        <Download className="w-3.5 h-3.5 text-muted-foreground group-hover/file:text-primary shrink-0 transition-colors" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Chú thích tổng số đính kèm nhẹ nếu chỉ muốn nhìn nhanh */}
+              <div className="sr-only">
+                <Paperclip className="w-3 h-3" />
+                {attachments.length} tệp đính kèm
+              </div>
+            </div>
           )}
 
           {/* Dải badge Hạn cần hoàn thành & Lịch nhắc nhở Email (nếu có) */}
@@ -388,6 +484,12 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
           )}
         </div>
       </div>
+      {/* Lightbox xem ảnh đính kèm toàn màn hình */}
+      <TaskAttachmentLightbox
+        images={imageAttachments}
+        initialIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
     </motion.article>
   );
 });
