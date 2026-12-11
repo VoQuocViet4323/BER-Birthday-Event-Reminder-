@@ -288,7 +288,7 @@ export function TaskCard({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 ml-auto">
                 {onRestore && (
                   <button
                     type="button"
@@ -377,7 +377,7 @@ export function TaskCard({
                 successText="Xong!"
                 btnWidth="124px"
                 btnHeight="34px"
-                className="shrink-0"
+                className="shrink-0 ml-auto"
               />
             )}
           </div>
