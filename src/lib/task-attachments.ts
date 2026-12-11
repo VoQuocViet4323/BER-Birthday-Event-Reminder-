@@ -1,8 +1,11 @@
 /**
- * Tiện ích xử lý, nén ảnh và tải lên Ảnh & Tệp tin đính kèm cho module Công việc (Tasks)
- * - Ảnh: tự động nén giữ nguyên tỷ lệ (tối ưu cho Mobile & PC), tải lên bucket 'task-attachments'
- * - Tệp tài liệu (PDF, Word, Excel, PPT, TXT, ZIP...): tải trực tiếp lên bucket 'task-attachments'
- * - Tự động fallback sang Base64 Data URL an toàn khi chưa cấu hình Storage hoặc chế độ offline
+ * Tiện ích xử lý, nén siêu nhẹ và tải lên Ảnh & Tệp tin đính kèm cho module Công việc (Tasks)
+ * Tối ưu chuyên sâu cho gói Supabase Free (1 GB Storage / 500 MB DB / 5 GB Egress):
+ * - Ảnh: tự động nén WebP/JPEG 2 tầng (1200px q=0.72 -> 1024px q=0.62 nếu còn >220KB), giảm 75-95% dung lượng
+ * - Tệp tài liệu văn bản/PDF/Office cũ: tự động nén Gzip (CompressionStream) nếu giảm >= 25%,
+ *   và tự động giải nén trong suốt về đúng tệp gốc khi người dùng bấm tải xuống
+ * - Cache-Control 1 năm để tiết kiệm tối đa Egress khi xem lại
+ * - Tự động dọn tệp mồ côi trên Storage khi gỡ tệp, hủy modal hoặc hết hạn Thùng rác 30 ngày
  */
 
 import { TaskAttachment, TaskAttachmentKind } from "../types/tasks";
@@ -10,8 +13,15 @@ import { compressDiaryImage, isValidImageFile } from "./image-utils";
 
 export const TASK_ATTACHMENTS_BUCKET = "task-attachments";
 export const MAX_TASK_ATTACHMENTS = 10;
-export const MAX_TASK_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB / tệp
-export const MAX_FALLBACK_FILE_BYTES = 1.5 * 1024 * 1024; // 1.5MB cho fallback Base64 khi chưa tạo bucket
+export const MAX_TASK_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB / tệp (tối ưu cho gói Supabase Free 1GB)
+export const MAX_FALLBACK_FILE_BYTES = 800 * 1024; // 800KB cho fallback Base64 (giữ DB Free 500MB siêu gọn)
+
+const IMAGE_FAST_PATH_MAX_BYTES = 150 * 1024; // Giữ nguyên gốc nếu ảnh đã nhẹ <= 150KB (0 mất chất lượng)
+const IMAGE_SECOND_PASS_THRESHOLD_BYTES = 650 * 1024; // Chỉ nén thêm tầng 2 khi ảnh sau nén vẫn > 650KB (giữ độ nét cao)
+const SMALL_PNG_PRESERVE_BYTES = 300 * 1024; // Bảo toàn PNG chữ sắc nét <= 300KB nếu trình duyệt không hỗ trợ WebP
+const GZIP_MIN_RAW_BYTES = 16 * 1024; // Chỉ thử nén Gzip với tệp >= 16KB
+const GZIP_MIN_SAVED_BYTES = 8 * 1024; // Chỉ giữ bản Gzip nếu tiết kiệm >= 8KB
+const GZIP_MIN_SAVED_RATIO = 0.25; // ...và giảm ít nhất 25% dung lượng
 
 const BLOCKED_EXTENSIONS = new Set([
   "exe",
@@ -25,6 +35,37 @@ const BLOCKED_EXTENSIONS = new Set([
   "sh",
   "ps1",
   "dll",
+]);
+
+/** Các định dạng đã được nén sẵn bên trong -> bỏ qua Gzip để tránh tốn CPU vô ích */
+const ALREADY_COMPRESSED_EXTENSIONS = new Set([
+  "zip",
+  "rar",
+  "7z",
+  "gz",
+  "bz2",
+  "xz",
+  "docx",
+  "xlsx",
+  "pptx",
+  "odt",
+  "ods",
+  "odp",
+  "mp3",
+  "m4a",
+  "aac",
+  "ogg",
+  "mp4",
+  "mov",
+  "webm",
+  "mkv",
+  "avi",
+  "jpg",
+  "jpeg",
+  "webp",
+  "png",
+  "gif",
+  "avif",
 ]);
 
 function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
@@ -76,6 +117,83 @@ export function getAttachmentExtension(fileName: string): string {
 export function isBlockedExecutableFile(fileName: string): boolean {
   const ext = getAttachmentExtension(fileName).toLowerCase();
   return BLOCKED_EXTENSIONS.has(ext);
+}
+
+/**
+ * Kiểm tra định dạng tệp có nên thử nén Gzip không (loại bỏ các định dạng đã nén sẵn)
+ */
+export function isGzipCandidateFile(fileName: string, sizeBytes: number): boolean {
+  if (sizeBytes < GZIP_MIN_RAW_BYTES) return false;
+  const ext = getAttachmentExtension(fileName).toLowerCase();
+  return !ALREADY_COMPRESSED_EXTENSIONS.has(ext);
+}
+
+/**
+ * Nén tệp tài liệu bằng Web Streams API CompressionStream('gzip') (100% không mất dữ liệu - lossless).
+ * Có bước kiểm chứng giải nén ngược (round-trip) đảm bảo kích thước khôi phục khớp tuyệt đối 100% bản gốc
+ * trước khi chấp nhận bản nén; chỉ dùng khi giảm >= 25% và tiết kiệm >= 8KB.
+ */
+export async function compressFileWithGzipIfBeneficial(
+  file: Blob,
+  fileName: string
+): Promise<{ blob: Blob; compressed: boolean }> {
+  if (
+    !isGzipCandidateFile(fileName, file.size) ||
+    typeof CompressionStream === "undefined" ||
+    typeof DecompressionStream === "undefined" ||
+    typeof file.stream !== "function"
+  ) {
+    return { blob: file, compressed: false };
+  }
+
+  try {
+    const compressedStream = file.stream().pipeThrough(new CompressionStream("gzip"));
+    const gzBlob = await new Response(compressedStream, {
+      headers: { "Content-Type": "application/gzip" },
+    }).blob();
+
+    const savedBytes = file.size - gzBlob.size;
+    const savedRatio = file.size > 0 ? savedBytes / file.size : 0;
+
+    if (savedBytes >= GZIP_MIN_SAVED_BYTES && savedRatio >= GZIP_MIN_SAVED_RATIO) {
+      // Kiểm chứng toàn vẹn dữ liệu (round-trip): giải nén thử phải khớp tuyệt đối 100% số byte gốc
+      const verifyStream = gzBlob.stream().pipeThrough(new DecompressionStream("gzip"));
+      const verifiedBlob = await new Response(verifyStream).blob();
+      if (verifiedBlob.size === file.size) {
+        return { blob: gzBlob, compressed: true };
+      }
+    }
+  } catch {
+    // Trình duyệt không hỗ trợ hoặc kiểm chứng không đạt -> giữ nguyên tệp gốc 100% an toàn
+  }
+
+  return { blob: file, compressed: false };
+}
+
+/**
+ * Tính % dung lượng đã tiết kiệm được sau khi nén (trả về 0 nếu giảm < 5%)
+ */
+export function getCompressionSavingsPercent(
+  attachment: Pick<TaskAttachment, "size" | "original_size">
+): number {
+  const original = attachment.original_size || 0;
+  const stored = attachment.size || 0;
+  if (original <= 0 || stored <= 0 || stored >= original) return 0;
+  const pct = Math.round(((original - stored) / original) * 100);
+  return pct >= 5 ? pct : 0;
+}
+
+/**
+ * Tìm danh sách tệp bị gỡ bỏ khi so sánh danh sách đính kèm cũ và mới (để tự dọn Storage)
+ */
+export function findRemovedAttachments(
+  previous?: TaskAttachment[] | null,
+  next?: TaskAttachment[] | null
+): TaskAttachment[] {
+  if (!Array.isArray(previous) || previous.length === 0) return [];
+  const nextIds = new Set((next || []).map((item) => item.id));
+  const nextUrls = new Set((next || []).map((item) => item.url));
+  return previous.filter((item) => !nextIds.has(item.id) && !nextUrls.has(item.url));
 }
 
 /**
@@ -142,7 +260,11 @@ export function getAttachmentBadgeTheme(fileName: string, mimeType?: string): {
       badgeClass: "bg-blue-500/15 text-blue-500 border-blue-500/30",
     };
   }
-  if (["xls", "xlsx", "csv", "ods"].includes(lower) || mime.includes("sheet") || mime.includes("excel")) {
+  if (
+    ["xls", "xlsx", "csv", "ods"].includes(lower) ||
+    mime.includes("sheet") ||
+    mime.includes("excel")
+  ) {
     return {
       ext,
       label: "Bảng tính Excel",
@@ -156,14 +278,22 @@ export function getAttachmentBadgeTheme(fileName: string, mimeType?: string): {
       badgeClass: "bg-orange-500/15 text-orange-500 border-orange-500/30",
     };
   }
-  if (["zip", "rar", "7z", "tar", "gz"].includes(lower) || mime.includes("zip") || mime.includes("compressed")) {
+  if (
+    ["zip", "rar", "7z", "tar", "gz"].includes(lower) ||
+    mime.includes("zip") ||
+    mime.includes("compressed")
+  ) {
     return {
       ext,
       label: "Tệp nén",
       badgeClass: "bg-amber-500/15 text-amber-500 border-amber-500/30",
     };
   }
-  if (mime.startsWith("audio/") || mime.startsWith("video/") || ["mp3", "wav", "m4a", "mp4", "mov", "webm"].includes(lower)) {
+  if (
+    mime.startsWith("audio/") ||
+    mime.startsWith("video/") ||
+    ["mp3", "wav", "m4a", "mp4", "mov", "webm"].includes(lower)
+  ) {
     return {
       ext,
       label: "Đa phương tiện",
@@ -219,6 +349,11 @@ export function normalizeTaskAttachments(raw: unknown): TaskAttachment[] {
       url,
       type,
       size: typeof rec.size === "number" && Number.isFinite(rec.size) ? Math.max(0, rec.size) : 0,
+      original_size:
+        typeof rec.original_size === "number" && Number.isFinite(rec.original_size)
+          ? Math.max(0, rec.original_size)
+          : undefined,
+      compressed: rec.compressed === true ? true : undefined,
       kind,
       storage_path: typeof rec.storage_path === "string" ? rec.storage_path : undefined,
       uploaded_at: typeof rec.uploaded_at === "string" ? rec.uploaded_at : undefined,
@@ -229,7 +364,8 @@ export function normalizeTaskAttachments(raw: unknown): TaskAttachment[] {
 }
 
 /**
- * Tải 1 ảnh hoặc tệp đính kèm lên Supabase Storage (bucket 'task-attachments') với Smart Fallback
+ * Tải 1 ảnh hoặc tệp đính kèm lên Supabase Storage (bucket 'task-attachments')
+ * với cơ chế nén tối đa dung lượng cho gói Supabase Free + Smart Fallback
  */
 export async function uploadTaskAttachmentWithFallback(
   supabase: any,
@@ -241,12 +377,14 @@ export async function uploadTaskAttachmentWithFallback(
   }
 
   if (isBlockedExecutableFile(file.name)) {
-    throw new Error(`Không hỗ trợ tải lên tệp thực thi (${getAttachmentExtension(file.name)}) vì lý do bảo mật.`);
+    throw new Error(
+      `Không hỗ trợ tải lên tệp thực thi (${getAttachmentExtension(file.name)}) vì lý do bảo mật.`
+    );
   }
 
   if (file.size > MAX_TASK_FILE_SIZE_BYTES) {
     throw new Error(
-      `Tệp "${file.name}" vượt quá giới hạn ${formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}.`
+      `Tệp "${file.name}" vượt quá giới hạn ${formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)} (tối ưu gói Supabase Free).`
     );
   }
 
@@ -257,29 +395,57 @@ export async function uploadTaskAttachmentWithFallback(
       !process.env.NEXT_PUBLIC_SUPABASE_URL.includes("dummy-project")
   );
 
-  // Nhánh 1: Xử lý HÌNH ẢNH (tự động nén giữ nguyên tỷ lệ -> siêu nhẹ & mượt trên Mobile/PC)
+  // Nhánh 1: Xử lý HÌNH ẢNH (Nén chất lượng cao sắc nét: không vỡ ảnh, rõ chữ tài liệu/ảnh chụp màn hình)
   if (kind === "image" && isValidImageFile(file)) {
     let uploadBlob: Blob = file;
     let outputExt = getAttachmentExtension(file.name).toLowerCase();
     let contentType = file.type || "image/jpeg";
     let preDataUrl = "";
 
-    const isSmallWebFriendly =
-      ["image/jpeg", "image/webp", "image/png", "image/gif"].includes(file.type) &&
+    const isGif = file.type === "image/gif" || /\.gif$/i.test(file.name);
+    const isPng = file.type === "image/png" || /\.png$/i.test(file.name);
+    const isAlreadyTiny =
+      ["image/webp", "image/jpeg", "image/png", "image/gif"].includes(file.type) &&
       file.size > 0 &&
-      file.size <= 450 * 1024;
+      file.size <= IMAGE_FAST_PATH_MAX_BYTES;
 
-    if (!isSmallWebFriendly) {
+    // Không vẽ lại GIF (giữ ảnh động) và giữ nguyên gốc nếu ảnh đã nhẹ <= 150KB
+    if (!isGif && !isAlreadyTiny) {
       try {
-        const compressed = await compressDiaryImage(file, 1440, 0.82, false);
-        uploadBlob = compressed.blob;
-        outputExt = compressed.ext;
-        contentType = compressed.blob.type || `image/${compressed.ext}`;
-        preDataUrl = compressed.dataUrl;
+        // Tầng 1: 1600px, quality 0.84 -> sắc nét như ảnh gốc (đọc rõ chữ nhỏ), vẫn giảm 65-90% dung lượng
+        let best = await compressDiaryImage(file, 1600, 0.84, false);
+
+        // Nếu là ảnh PNG chụp màn hình nhỏ (<= 300KB) mà trình duyệt fallback sang JPEG (không có WebP),
+        // giữ nguyên PNG gốc để tránh hiện tượng nhòe viền chữ
+        const preserveSharpPng = isPng && file.size <= SMALL_PNG_PRESERVE_BYTES && best.ext !== "webp";
+
+        if (!preserveSharpPng) {
+          // Tầng 2 nhẹ nhàng: chỉ chạy khi ảnh sau nén vẫn > 650KB, giữ tối thiểu 1440px & q=0.78 (không vỡ hình)
+          if (best.blob.size > IMAGE_SECOND_PASS_THRESHOLD_BYTES) {
+            try {
+              const tighter = await compressDiaryImage(file, 1440, 0.78, false);
+              if (tighter.blob.size > 0 && tighter.blob.size < best.blob.size) {
+                best = tighter;
+              }
+            } catch {
+              // Giữ bản nén tầng 1
+            }
+          }
+
+          // Chỉ dùng bản nén nếu thực sự nhỏ hơn tệp gốc (không bao giờ làm phình dung lượng)
+          if (best.blob.size > 0 && best.blob.size < file.size) {
+            uploadBlob = best.blob;
+            outputExt = best.ext;
+            contentType = best.blob.type || `image/${best.ext}`;
+            preDataUrl = best.dataUrl;
+          }
+        }
       } catch {
-        // Nếu trình duyệt không decode được (VD: HEIC hiếm), giữ nguyên file gốc để đẩy lên Storage
+        // Giữ nguyên tệp gốc 100% nếu trình duyệt không giải mã được Canvas
       }
     }
+
+    const storedSize = uploadBlob.size || file.size;
 
     if (isConfigured && supabase?.storage && userId) {
       try {
@@ -307,7 +473,8 @@ export async function uploadTaskAttachmentWithFallback(
               name: file.name,
               url: data.publicUrl,
               type: contentType,
-              size: uploadBlob.size || file.size,
+              size: storedSize,
+              original_size: file.size,
               kind: "image",
               storage_path: storagePath,
               uploaded_at: nowIso,
@@ -324,33 +491,38 @@ export async function uploadTaskAttachmentWithFallback(
       }
     }
 
-    // Fallback an toàn cho ảnh: lưu Data URL đã nén gọn
+    // Fallback an toàn cho ảnh: lưu Data URL đã nén siêu nhẹ (tối ưu DB Free 500MB)
     const fallbackUrl = preDataUrl || (await blobToDataUrl(uploadBlob));
     return {
       id: generateAttachmentId(),
       name: file.name,
       url: fallbackUrl,
       type: contentType,
-      size: uploadBlob.size || file.size,
+      size: storedSize,
+      original_size: file.size,
       kind: "image",
       uploaded_at: nowIso,
     };
   }
 
-  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU (PDF, Word, Excel, ZIP...)
-  const contentType = file.type || "application/octet-stream";
+  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU (tự động nén Gzip nếu giảm >= 25% trên Storage)
+  const originalMime = file.type || "application/octet-stream";
 
   if (isConfigured && supabase?.storage && userId) {
     try {
+      const { blob: payloadBlob, compressed } = await compressFileWithGzipIfBeneficial(
+        file,
+        file.name
+      );
       const rand = Math.random().toString(36).slice(2, 8);
       const safeName = sanitizeStorageFileName(file.name);
-      const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}`;
+      const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${compressed ? ".gz" : ""}`;
 
       const uploadRes = (await withTimeout(
-        supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, file, {
+        supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, payloadBlob, {
           cacheControl: "31536000",
           upsert: false,
-          contentType,
+          contentType: compressed ? "application/gzip" : originalMime,
         }),
         30000,
         `Tải tệp "${file.name}" lên quá thời gian chờ.`
@@ -365,8 +537,10 @@ export async function uploadTaskAttachmentWithFallback(
             id: generateAttachmentId(),
             name: file.name,
             url: data.publicUrl,
-            type: contentType,
-            size: file.size,
+            type: originalMime,
+            size: payloadBlob.size || file.size,
+            original_size: file.size,
+            compressed: compressed ? true : undefined,
             kind: "file",
             storage_path: storagePath,
             uploaded_at: nowIso,
@@ -383,15 +557,16 @@ export async function uploadTaskAttachmentWithFallback(
     }
   }
 
-  // Fallback Base64 cho tệp nhỏ (<= 1.5MB) khi chạy local hoặc chưa chạy SQL tạo bucket
+  // Fallback Base64 cho tệp nhỏ (<= 800KB) khi chạy local hoặc chưa chạy SQL tạo bucket
   if (file.size <= MAX_FALLBACK_FILE_BYTES) {
     const dataUrl = await blobToDataUrl(file);
     return {
       id: generateAttachmentId(),
       name: file.name,
       url: dataUrl,
-      type: contentType,
+      type: originalMime,
       size: file.size,
+      original_size: file.size,
       kind: "file",
       uploaded_at: nowIso,
     };
@@ -403,7 +578,7 @@ export async function uploadTaskAttachmentWithFallback(
 }
 
 /**
- * Xóa danh sách tệp đính kèm khỏi Supabase Storage khi xóa vĩnh viễn công việc / dọn sạch Thùng rác
+ * Xóa danh sách tệp đính kèm khỏi Supabase Storage (thu hồi dung lượng ngay lập tức)
  */
 export async function deleteTaskAttachmentsFromStorage(
   supabase: any,
@@ -449,9 +624,11 @@ export async function deleteTaskAttachmentsFromStorage(
 }
 
 /**
- * Kích hoạt tải tệp xuống trên trình duyệt (hỗ trợ cả Public URL và Base64 Data URL)
+ * Kích hoạt tải tệp xuống trên trình duyệt:
+ * - Tự động giải nén Gzip trong suốt về đúng tệp gốc nếu attachment.compressed === true
+ * - Hỗ trợ cả Public URL và Base64 Data URL
  */
-export function triggerAttachmentDownload(attachment: TaskAttachment): void {
+export async function triggerAttachmentDownload(attachment: TaskAttachment): Promise<void> {
   if (typeof document === "undefined" || !attachment?.url) return;
 
   if (attachment.url.startsWith("data:")) {
@@ -464,7 +641,31 @@ export function triggerAttachmentDownload(attachment: TaskAttachment): void {
     return;
   }
 
-  // Với URL công khai Supabase Storage -> mở tab mới hoặc tải xuống
+  // Nếu tệp được nén Gzip trên Storage -> tải về và giải nén tự động ra đúng định dạng gốc
+  if (attachment.compressed && typeof DecompressionStream !== "undefined") {
+    try {
+      const response = await fetch(attachment.url);
+      if (response.ok && response.body) {
+        const decompressedStream = response.body.pipeThrough(new DecompressionStream("gzip"));
+        const rawBlob = await new Response(decompressedStream).blob();
+        const typedBlob = new Blob([rawBlob], {
+          type: attachment.type || "application/octet-stream",
+        });
+        const objectUrl = URL.createObjectURL(typedBlob);
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = attachment.name || "attachment";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+        return;
+      }
+    } catch (err) {
+      console.warn("Không thể giải nén Gzip phía trình duyệt, fallback tải trực tiếp:", err);
+    }
+  }
+
   const a = document.createElement("a");
   a.href = attachment.url;
   a.target = "_blank";

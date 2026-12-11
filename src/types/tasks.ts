@@ -8,7 +8,12 @@ export interface TaskAttachment {
   name: string;
   url: string;
   type: string;
+  /** Dung lượng thực tế đang lưu trên Storage/DB (bytes) */
   size: number;
+  /** Dung lượng gốc trước khi nén (bytes) để hiển thị mức tiết kiệm */
+  original_size?: number;
+  /** True nếu tệp tài liệu (kind === "file") được nén Gzip trên Storage (tự giải nén khi tải xuống) */
+  compressed?: boolean;
   kind: TaskAttachmentKind;
   storage_path?: string;
   uploaded_at?: string;

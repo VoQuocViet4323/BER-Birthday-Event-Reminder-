@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import { CreateTaskInput, TaskAttachment, TaskPriority } from "@/types/tasks";
 import { TASK_PRIORITY_META } from "@/lib/task-utils";
+import { deleteTaskAttachmentsFromStorage } from "@/lib/task-attachments";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskAttachmentPicker } from "./task-attachment-picker";
 import { TaskSchedulePicker } from "./task-schedule-picker";
@@ -36,7 +38,21 @@ export function CreateTaskModal({
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [editorResetKey, setEditorResetKey] = useState(0);
 
+  const supabase = useMemo(() => createClient(), []);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const unsavedUploadsRef = useRef<TaskAttachment[]>([]);
+
+  const cleanupUnsavedUploads = useCallback(() => {
+    if (unsavedUploadsRef.current.length === 0) return;
+    const toDelete = [...unsavedUploadsRef.current];
+    unsavedUploadsRef.current = [];
+    deleteTaskAttachmentsFromStorage(supabase, toDelete).catch(() => {});
+  }, [supabase]);
+
+  const handleCloseWithoutSaving = useCallback(() => {
+    cleanupUnsavedUploads();
+    onClose();
+  }, [cleanupUnsavedUploads, onClose]);
 
   useEffect(() => {
     setMounted(true);
@@ -58,7 +74,7 @@ export function CreateTaskModal({
     document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isCreating && !isUploadingFiles) {
-        onClose();
+        handleCloseWithoutSaving();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -66,11 +82,16 @@ export function CreateTaskModal({
       document.body.style.overflow = originalOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, isCreating, isUploadingFiles, onClose]);
+  }, [open, isCreating, isUploadingFiles, handleCloseWithoutSaving]);
 
   if (!mounted || typeof document === "undefined") return null;
 
-  const resetForm = () => {
+  const resetForm = (shouldCleanupStorage = true) => {
+    if (shouldCleanupStorage) {
+      cleanupUnsavedUploads();
+    } else {
+      unsavedUploadsRef.current = [];
+    }
     setTitle("");
     setContentHtml("");
     setPriority("medium");
@@ -95,7 +116,8 @@ export function CreateTaskModal({
         reminder_enabled: Boolean(reminderEnabled && remindAt),
         attachments,
       });
-      resetForm();
+      // Đã lưu thành công vào DB -> không xóa các tệp vừa tải
+      resetForm(false);
       setTimeout(() => {
         onClose();
       }, 450);
@@ -118,7 +140,7 @@ export function CreateTaskModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
           onClick={() => {
-            if (!isCreating && !isUploadingFiles) onClose();
+            if (!isCreating && !isUploadingFiles) handleCloseWithoutSaving();
           }}
           className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
@@ -150,7 +172,7 @@ export function CreateTaskModal({
               <button
                 type="button"
                 disabled={isCreating || isUploadingFiles}
-                onClick={onClose}
+                onClick={handleCloseWithoutSaving}
                 className="w-8 h-8 rounded-full hover:bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer disabled:opacity-50"
                 aria-label="Đóng panel thêm công việc"
               >
@@ -230,6 +252,18 @@ export function CreateTaskModal({
                   attachments={attachments}
                   onChange={setAttachments}
                   onUploadingChange={setIsUploadingFiles}
+                  onUploaded={(items) => {
+                    unsavedUploadsRef.current = [...unsavedUploadsRef.current, ...items];
+                  }}
+                  onRemoveItem={(item) => {
+                    const isUnsaved = unsavedUploadsRef.current.some((u) => u.id === item.id);
+                    if (isUnsaved) {
+                      unsavedUploadsRef.current = unsavedUploadsRef.current.filter(
+                        (u) => u.id !== item.id
+                      );
+                      deleteTaskAttachmentsFromStorage(supabase, [item]).catch(() => {});
+                    }
+                  }}
                   disabled={isCreating}
                 />
 
@@ -250,8 +284,8 @@ export function CreateTaskModal({
                 {hasDraft ? (
                   <button
                     type="button"
-                    disabled={isCreating}
-                    onClick={resetForm}
+                    disabled={isCreating || isUploadingFiles}
+                    onClick={() => resetForm(true)}
                     className="px-3.5 h-10 rounded-xl border border-border/80 bg-secondary/40 hover:bg-secondary text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Xóa trắng
@@ -263,8 +297,8 @@ export function CreateTaskModal({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={isCreating}
-                    onClick={onClose}
+                    disabled={isCreating || isUploadingFiles}
+                    onClick={handleCloseWithoutSaving}
                     className="px-4 h-10 rounded-xl border border-border/80 bg-secondary/40 hover:bg-secondary text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Hủy

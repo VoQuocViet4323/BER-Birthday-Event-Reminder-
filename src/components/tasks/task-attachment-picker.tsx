@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Loader2,
   Paperclip,
+  Sparkles,
   UploadCloud,
   X,
   ZoomIn,
@@ -17,6 +18,7 @@ import { TaskAttachment } from "@/types/tasks";
 import {
   formatAttachmentSize,
   getAttachmentBadgeTheme,
+  getCompressionSavingsPercent,
   MAX_TASK_ATTACHMENTS,
   MAX_TASK_FILE_SIZE_BYTES,
   triggerAttachmentDownload,
@@ -30,6 +32,8 @@ interface TaskAttachmentPickerProps {
   attachments: TaskAttachment[];
   onChange: (next: TaskAttachment[]) => void;
   onUploadingChange?: (uploading: boolean) => void;
+  onUploaded?: (items: TaskAttachment[]) => void;
+  onRemoveItem?: (item: TaskAttachment) => void;
   disabled?: boolean;
 }
 
@@ -37,6 +41,8 @@ export function TaskAttachmentPicker({
   attachments,
   onChange,
   onUploadingChange,
+  onUploaded,
+  onRemoveItem,
   disabled = false,
 }: TaskAttachmentPickerProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -116,7 +122,21 @@ export function TaskAttachmentPicker({
       }
 
       if (uploaded.length > 0) {
+        onUploaded?.(uploaded);
         onChange([...attachments, ...uploaded]);
+
+        // Báo nhẹ mức dung lượng đã nén tiết kiệm cho gói Supabase Free
+        const totalOriginal = uploaded.reduce((sum, item) => sum + (item.original_size || item.size), 0);
+        const totalStored = uploaded.reduce((sum, item) => sum + item.size, 0);
+        if (totalOriginal > totalStored && totalOriginal - totalStored >= 10 * 1024) {
+          const savedPct = Math.round(((totalOriginal - totalStored) / totalOriginal) * 100);
+          if (savedPct >= 10) {
+            toast({
+              title: `Đã nén siêu nhẹ: ${formatAttachmentSize(totalOriginal)} → ${formatAttachmentSize(totalStored)} (tiết kiệm ${savedPct}%)`,
+              variant: "success",
+            });
+          }
+        }
       }
     } finally {
       setUploadProgress(null);
@@ -132,9 +152,10 @@ export function TaskAttachmentPicker({
     e.target.value = "";
   };
 
-  const handleRemove = (id: string) => {
+  const handleRemove = (item: TaskAttachment) => {
     if (disabled || isUploading) return;
-    onChange(attachments.filter((item) => item.id !== id));
+    onRemoveItem?.(item);
+    onChange(attachments.filter((x) => x.id !== item.id));
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -261,8 +282,8 @@ export function TaskAttachmentPicker({
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground/80 mt-1">
-              Hỗ trợ Ảnh, PDF, Word, Excel, PowerPoint, ZIP... (Tối đa{" "}
-              {formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}/tệp)
+              Tự động nén ảnh & tài liệu siêu nhẹ • Tối đa{" "}
+              {formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}/tệp
             </p>
           </div>
         )}
@@ -270,39 +291,48 @@ export function TaskAttachmentPicker({
         {/* Lưới xem trước Hình ảnh đã đính kèm */}
         {images.length > 0 && (
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-            {images.map((img, idx) => (
-              <div
-                key={img.id}
-                className="group/thumb relative aspect-square rounded-xl overflow-hidden border border-border/80 bg-secondary/40"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxIndex(idx)}
-                  className="w-full h-full block cursor-pointer focus:outline-none"
-                  title={`Xem ảnh ${img.name}`}
+            {images.map((img, idx) => {
+              const savedPct = getCompressionSavingsPercent(img);
+              return (
+                <div
+                  key={img.id}
+                  className="group/thumb relative aspect-square rounded-xl overflow-hidden border border-border/80 bg-secondary/40"
                 >
-                  <img
-                    src={img.url}
-                    alt={img.name}
-                    className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/30 transition-colors flex items-center justify-center">
-                    <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover/thumb:opacity-100 transition-opacity" />
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxIndex(idx)}
+                    className="w-full h-full block cursor-pointer focus:outline-none"
+                    title={`Xem ảnh ${img.name}`}
+                  >
+                    <img
+                      src={img.url}
+                      alt={img.name}
+                      className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/30 transition-colors flex items-center justify-center">
+                      <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover/thumb:opacity-100 transition-opacity" />
+                    </div>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={disabled || isUploading}
-                  onClick={() => handleRemove(img.id)}
-                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 hover:bg-rose-500 text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer touch-manipulation"
-                  title="Gỡ ảnh này"
-                  aria-label={`Gỡ ảnh ${img.name}`}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
+                  {/* Badge dung lượng thực tế sau khi nén */}
+                  <span className="pointer-events-none absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-xs text-[9.5px] font-bold text-white/95 tabular-nums">
+                    {formatAttachmentSize(img.size)}
+                    {savedPct >= 15 ? ` (-${savedPct}%)` : ""}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={disabled || isUploading}
+                    onClick={() => handleRemove(img)}
+                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 hover:bg-rose-500 text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer touch-manipulation"
+                    title="Gỡ ảnh này"
+                    aria-label={`Gỡ ảnh ${img.name}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -311,6 +341,7 @@ export function TaskAttachmentPicker({
           <div className="space-y-1.5">
             {files.map((file) => {
               const theme = getAttachmentBadgeTheme(file.name, file.type);
+              const savedPct = getCompressionSavingsPercent(file);
               return (
                 <div
                   key={file.id}
@@ -329,11 +360,17 @@ export function TaskAttachmentPicker({
                       <p className="text-xs font-semibold text-foreground truncate" title={file.name}>
                         {file.name}
                       </p>
-                      <p className="text-[10.5px] text-muted-foreground flex items-center gap-1.5">
+                      <p className="text-[10.5px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
                         <FileText className="w-3 h-3 shrink-0" />
                         <span>{theme.label}</span>
                         <span>•</span>
                         <span className="tabular-nums">{formatAttachmentSize(file.size)}</span>
+                        {savedPct >= 10 && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-500 font-bold text-[9.5px]">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            -{savedPct}%
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -351,7 +388,7 @@ export function TaskAttachmentPicker({
                     <button
                       type="button"
                       disabled={disabled || isUploading}
-                      onClick={() => handleRemove(file.id)}
+                      onClick={() => handleRemove(file)}
                       className="w-7 h-7 rounded-lg hover:bg-rose-500/15 text-muted-foreground hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
                       title="Gỡ tệp này"
                       aria-label={`Gỡ tệp ${file.name}`}

@@ -18,6 +18,7 @@ import {
 } from "@/lib/task-utils";
 import {
   deleteTaskAttachmentsFromStorage,
+  findRemovedAttachments,
   normalizeTaskAttachments,
 } from "@/lib/task-attachments";
 import { useToast } from "@/components/ui/toast";
@@ -152,19 +153,37 @@ export function useTasks() {
         return pruneLocal(readLocalTasks(currentUserId));
       }
 
-      // Tự động dọn các công việc đã nằm trong Thùng rác quá 30 ngày trên DB
+      // Tự động dọn các công việc đã nằm trong Thùng rác quá 30 ngày trên DB -> CHỈ xóa Storage sau khi DB xóa thành công
       try {
         const cutoffIso = new Date(
           now.getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60_000
         ).toISOString();
-        await (supabase as any)
+        const { data: expiredRows } = await (supabase as any)
           .from("tasks")
-          .delete()
+          .select("id, attachments")
           .eq("user_id", currentUserId)
           .not("deleted_at", "is", null)
           .lte("deleted_at", cutoffIso);
+
+        if (Array.isArray(expiredRows) && expiredRows.length > 0) {
+          const expiredIds = expiredRows.map((row: any) => row.id).filter(Boolean);
+          const { error: purgeErr } = await (supabase as any)
+            .from("tasks")
+            .delete()
+            .eq("user_id", currentUserId)
+            .in("id", expiredIds);
+
+          if (!purgeErr) {
+            const expiredAttachments = expiredRows.flatMap((row: any) =>
+              normalizeTaskAttachments(row?.attachments)
+            );
+            if (expiredAttachments.length > 0) {
+              deleteTaskAttachmentsFromStorage(supabase, expiredAttachments).catch(() => {});
+            }
+          }
+        }
       } catch {
-        // Bỏ qua an toàn nếu cột deleted_at chưa được migrate
+        // Bỏ qua an toàn nếu cột deleted_at / attachments chưa được migrate
       }
 
       const { data, error } = await (supabase as any)
@@ -182,12 +201,21 @@ export function useTasks() {
       }
 
       setUsingLocalFallback(false);
+      // Nếu DB chưa có cột attachments, giữ lại bản cache đính kèm cục bộ theo task.id để không mất tệp khi tải lại trang
+      const localMap = new Map(readLocalTasks(currentUserId).map((t) => [t.id, t]));
       const list = ((data || []) as TaskItem[])
         .filter((t) => !isTrashTaskExpired(t.deleted_at, now))
-        .map((t) => ({
-          ...t,
-          attachments: normalizeTaskAttachments((t as any).attachments),
-        }));
+        .map((t) => {
+          const hasDbAttachmentsCol = Object.prototype.hasOwnProperty.call(t, "attachments");
+          const dbAttachments = normalizeTaskAttachments((t as any).attachments);
+          const fallbackAttachments = !hasDbAttachmentsCol
+            ? normalizeTaskAttachments(localMap.get(t.id)?.attachments)
+            : [];
+          return {
+            ...t,
+            attachments: hasDbAttachmentsCol ? dbAttachments : fallbackAttachments,
+          };
+        });
       writeLocalTasks(currentUserId, list);
       return list;
     },
@@ -251,7 +279,7 @@ export function useTasks() {
         .select("*")
         .single();
 
-      // Nếu DB chưa chạy migration mới (chưa có cột attachments hoặc due_at/remind_at), fallback an toàn tránh lỗi
+      // Nếu DB chưa chạy migration mới (chưa có cột attachments hoặc due_at/remind_at), fallback an toàn & cảnh báo rõ
       if (error && isMissingTasksColumnError(error)) {
         const errMsg = String(error.message || "").toLowerCase();
         if (errMsg.includes("attachments")) {
@@ -263,6 +291,12 @@ export function useTasks() {
             .single();
           data = retry.data ? { ...retry.data, attachments } : null;
           error = retry.error;
+          if (!retry.error && attachments.length > 0) {
+            toast({
+              title: "Hãy chạy SQL 20261211_029_task_attachments.sql trên Supabase để đồng bộ tệp đa thiết bị.",
+              variant: "warning",
+            });
+          }
         }
         if (error && isMissingTasksColumnError(error)) {
           const {
@@ -441,6 +475,14 @@ export function useTasks() {
           return updated;
         }
         throw error;
+      }
+
+      // Thu hồi dung lượng Storage cho các ảnh/file cũ đã bị người dùng gỡ bỏ khi sửa công việc
+      if (existing && input.attachments !== undefined) {
+        const removedFiles = findRemovedAttachments(existing.attachments, patch.attachments);
+        if (removedFiles.length > 0) {
+          deleteTaskAttachmentsFromStorage(supabase, removedFiles).catch(() => {});
+        }
       }
 
       return data as TaskItem;

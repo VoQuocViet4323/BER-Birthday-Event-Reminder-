@@ -42,6 +42,10 @@ import {
   isTaskReminderDue,
   sanitizeTaskHtml,
 } from "@/lib/task-utils";
+import {
+  deleteTaskAttachmentsFromStorage,
+  normalizeTaskAttachments,
+} from "@/lib/task-attachments";
 import { sendEmail } from "@/lib/email/mailer";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -899,17 +903,36 @@ async function checkAndSendDueTaskReminders(
   appUrl: string
 ): Promise<{ sent: boolean; tasks: { id: string; title: string }[] }> {
   try {
-    // Tự động dọn dẹp công việc trong Thùng rác quá 30 ngày ngay trong chu kỳ cron
+    // Tự động dọn dẹp công việc trong Thùng rác quá 30 ngày + thu hồi dung lượng file trên Storage
     try {
       const cutoffIso = new Date(now.getTime() - 30 * 24 * 60 * 60_000).toISOString();
-      await (client as any)
+      const { data: expiredRows } = await (client as any)
         .from("tasks")
-        .delete()
+        .select("id, attachments")
         .eq("user_id", userId)
         .not("deleted_at", "is", null)
         .lte("deleted_at", cutoffIso);
+
+      if (Array.isArray(expiredRows) && expiredRows.length > 0) {
+        const expiredIds = expiredRows.map((row: any) => row.id).filter(Boolean);
+        const { error: purgeErr } = await (client as any)
+          .from("tasks")
+          .delete()
+          .eq("user_id", userId)
+          .in("id", expiredIds);
+
+        // Chỉ xóa tệp trên Storage sau khi đã xóa thành công bản ghi trên DB (tránh mất dữ liệu nếu DB lỗi)
+        if (!purgeErr) {
+          const expiredAttachments = expiredRows.flatMap((row: any) =>
+            normalizeTaskAttachments(row?.attachments)
+          );
+          if (expiredAttachments.length > 0) {
+            await deleteTaskAttachmentsFromStorage(client, expiredAttachments).catch(() => {});
+          }
+        }
+      }
     } catch {
-      // Bỏ qua nếu cột deleted_at chưa được migrate
+      // Bỏ qua nếu cột deleted_at / attachments chưa được migrate
     }
 
     const { data: candidates, error } = await (client as any)

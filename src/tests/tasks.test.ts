@@ -20,11 +20,15 @@ import {
   generateTaskReminderEmailHtml,
 } from "../lib/email/template-builder";
 import {
+  compressFileWithGzipIfBeneficial,
   detectAttachmentKind,
+  findRemovedAttachments,
   formatAttachmentSize,
   getAttachmentBadgeTheme,
   getAttachmentExtension,
+  getCompressionSavingsPercent,
   isBlockedExecutableFile,
+  isGzipCandidateFile,
   normalizeTaskAttachments,
   sanitizeStorageFileName,
 } from "../lib/task-attachments";
@@ -540,6 +544,56 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       });
       const res = filterAndSortTasks([taskWithFile], { tab: "all", query: "starlink_2026" });
       expect(res.map((t) => t.id)).toEqual(["with-file"]);
+    });
+
+    it("isGzipCandidateFile & compressFileWithGzipIfBeneficial nén tốt tệp văn bản/CSV và bỏ qua tệp đã nén sẵn", async () => {
+      // Định dạng đã nén sẵn -> FALSE
+      expect(isGzipCandidateFile("archive.zip", 500_000)).toBe(false);
+      expect(isGzipCandidateFile("report.docx", 500_000)).toBe(false);
+      expect(isGzipCandidateFile("video.mp4", 2_000_000)).toBe(false);
+      // Tệp quá nhỏ (< 16KB) -> FALSE
+      expect(isGzipCandidateFile("notes.txt", 4_000)).toBe(false);
+      // Tệp văn bản/CSV/PDF lớn -> TRUE
+      expect(isGzipCandidateFile("du-lieu.csv", 120_000)).toBe(true);
+      expect(isGzipCandidateFile("hop-dong.pdf", 250_000)).toBe(true);
+
+      // Kiểm chứng thực tế nén Gzip với tệp CSV tiếng Việt (~50KB -> < 2KB) và giải nén khớp 100% từng ký tự
+      const repetitiveCsv = "STT,Họ và Tên,Trạng Thái,Ghi Chú\n".repeat(1600);
+      const csvBlob = new Blob([repetitiveCsv], { type: "text/csv;charset=utf-8" });
+      const result = await compressFileWithGzipIfBeneficial(csvBlob, "bao-cao.csv");
+      expect(result.compressed).toBe(true);
+      expect(result.blob.size).toBeLessThan(csvBlob.size * 0.2);
+
+      // Giải nén ngược lại phải khớp tuyệt đối 100% nội dung gốc (0 mất dữ liệu)
+      const restoredStream = result.blob.stream().pipeThrough(new DecompressionStream("gzip"));
+      const restoredText = await new Response(restoredStream).text();
+      expect(restoredText).toBe(repetitiveCsv);
+    });
+
+    it("getCompressionSavingsPercent & findRemovedAttachments tính đúng % tiết kiệm và lọc file bị gỡ khi sửa", () => {
+      expect(getCompressionSavingsPercent({ size: 120_000, original_size: 1_200_000 })).toBe(90);
+      expect(getCompressionSavingsPercent({ size: 98_000, original_size: 100_000 })).toBe(0);
+
+      const prev = [
+        {
+          id: "a1",
+          name: "giu-lai.pdf",
+          url: "https://example.com/a1.pdf",
+          type: "application/pdf",
+          size: 1000,
+          kind: "file" as const,
+        },
+        {
+          id: "a2",
+          name: "da-go.jpg",
+          url: "https://example.com/a2.jpg",
+          type: "image/jpeg",
+          size: 2000,
+          kind: "image" as const,
+        },
+      ];
+      const removed = findRemovedAttachments(prev, [prev[0]]);
+      expect(removed.map((r) => r.id)).toEqual(["a2"]);
     });
   });
 });
