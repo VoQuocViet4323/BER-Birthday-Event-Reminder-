@@ -361,9 +361,9 @@ export function TaskCard({
               <button
                 type="button"
                 onClick={() => onToggleComplete(task)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap bg-secondary/70 hover:bg-secondary text-muted-foreground hover:text-foreground"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[38px] sm:min-h-[36px] px-4 py-2 rounded-xl text-[13px] font-semibold border border-border/70 bg-secondary/80 hover:bg-secondary hover:border-border text-foreground/85 hover:text-foreground shadow-xs transition-all active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap shrink-0 ml-auto"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-4 h-4 shrink-0" />
                 <span>Làm lại</span>
               </button>
             ) : (
