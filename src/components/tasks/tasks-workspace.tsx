@@ -545,15 +545,15 @@ export function TasksWorkspace() {
                   ) : null}
                 </motion.div>
               ) : (
-                <LayoutGroup id={`tasks-group-${activeTab}`}>
-                  <motion.div
-                    key={`list-${activeTab}`}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.14, ease: "easeOut" }}
-                    className="space-y-3 relative"
-                  >
+                <motion.div
+                  key={`list-${activeTab}`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14, ease: "easeOut" }}
+                  className="space-y-3 relative"
+                >
+                  <LayoutGroup id={`tasks-group-${activeTab}`}>
                     <AnimatePresence mode="popLayout" initial={false}>
                       {visibleTasks.map((task) => (
                         <TaskCard
@@ -568,8 +568,8 @@ export function TasksWorkspace() {
                         />
                       ))}
                     </AnimatePresence>
-                  </motion.div>
-                </LayoutGroup>
+                  </LayoutGroup>
+                </motion.div>
               )}
             </AnimatePresence>
           )}

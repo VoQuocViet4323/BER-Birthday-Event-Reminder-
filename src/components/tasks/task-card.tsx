@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { forwardRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -38,16 +38,19 @@ interface TaskCardProps {
   onPermanentDelete?: (task: TaskItem) => void;
 }
 
-export function TaskCard({
-  task,
-  index = 0,
-  isEditing = false,
-  onToggleComplete,
-  onEdit,
-  onDelete,
-  onRestore,
-  onPermanentDelete,
-}: TaskCardProps) {
+export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard(
+  {
+    task,
+    index = 0,
+    isEditing = false,
+    onToggleComplete,
+    onEdit,
+    onDelete,
+    onRestore,
+    onPermanentDelete,
+  },
+  ref
+) {
   const [isCompletingAnim, setIsCompletingAnim] = useState(false);
 
   const handleCompleteWithAnimation = () => {
@@ -80,6 +83,7 @@ export function TaskCard({
 
   return (
     <motion.article
+      ref={ref}
       layout="position"
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
@@ -386,4 +390,6 @@ export function TaskCard({
       </div>
     </motion.article>
   );
-}
+});
+
+TaskCard.displayName = "TaskCard";
