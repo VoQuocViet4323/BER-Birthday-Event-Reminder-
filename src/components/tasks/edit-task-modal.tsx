@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { TaskAttachment, TaskItem, TaskPriority, UpdateTaskInput } from "@/types/tasks";
-import { formatTaskDateTime, TASK_PRIORITY_META } from "@/lib/task-utils";
+import { formatTaskDateTime, sanitizeTaskHtml, TASK_PRIORITY_META } from "@/lib/task-utils";
 import {
   deleteTaskAttachmentsFromStorage,
   normalizeTaskAttachments,
@@ -69,7 +69,10 @@ export function EditTaskModal({
   useEffect(() => {
     if (!task) return;
     setTitle(task.title);
-    setContentHtml(task.content_html || "");
+    const initialHtml =
+      sanitizeTaskHtml(task.content_html || "") ||
+      (task.content_text ? task.content_text.replace(/\n/g, "<br>") : "");
+    setContentHtml(initialHtml);
     setPriority(task.priority || "medium");
     setDueAt(task.due_at || null);
     setRemindAt(task.remind_at || null);
@@ -252,7 +255,7 @@ export function EditTaskModal({
                     Nội dung chi tiết (Định dạng như Word)
                   </label>
                   <RichTextEditor
-                    key={task.id}
+                    key={`${task.id}-${task.updated_at}`}
                     value={contentHtml}
                     onChange={setContentHtml}
                     minHeightClass="min-h-[160px]"

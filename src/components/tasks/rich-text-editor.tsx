@@ -73,7 +73,9 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const lastEmittedHtmlRef = useRef<string>(value);
+  // Khởi tạo null để lần mount đầu tiên LUÔN nạp `value` vào DOM `el.innerHTML`
+  // (fix triệt để lỗi mở lại panel Chỉnh sửa bị trắng vùng nội dung sẵn có)
+  const lastEmittedHtmlRef = useRef<string | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
 
   const [openMenu, setOpenMenu] = useState<"size" | "color" | "highlight" | null>(null);
@@ -87,13 +89,18 @@ export function RichTextEditor({
     fontSize: "3",
   });
 
-  // Đồng bộ giá trị từ bên ngoài (ví dụ khi reset form hoặc chọn sửa công việc khác) mà không làm nhảy con trỏ khi đang gõ
+  // Đồng bộ giá trị từ bên ngoài (khi mở sửa công việc, đổi công việc khác hoặc reset form) mà không làm nhảy con trỏ khi đang gõ
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
-    if (value !== lastEmittedHtmlRef.current) {
-      el.innerHTML = value || "";
-      lastEmittedHtmlRef.current = value || "";
+    const normalizedValue = value || "";
+    if (
+      lastEmittedHtmlRef.current === null ||
+      normalizedValue !== lastEmittedHtmlRef.current ||
+      (normalizedValue !== "" && el.innerHTML === "")
+    ) {
+      el.innerHTML = normalizedValue;
+      lastEmittedHtmlRef.current = normalizedValue;
     }
   }, [value]);
 
