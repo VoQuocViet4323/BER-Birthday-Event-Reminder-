@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   Download,
   FileText,
@@ -28,6 +28,10 @@ import { useToast } from "@/components/ui/toast";
 import { TaskAttachmentLightbox } from "./task-attachment-lightbox";
 import { cn } from "@/lib/utils";
 
+export interface TaskAttachmentPickerHandle {
+  addFiles: (files: FileList | File[]) => void;
+}
+
 interface TaskAttachmentPickerProps {
   attachments: TaskAttachment[];
   onChange: (next: TaskAttachment[]) => void;
@@ -37,14 +41,20 @@ interface TaskAttachmentPickerProps {
   disabled?: boolean;
 }
 
-export function TaskAttachmentPicker({
-  attachments,
-  onChange,
-  onUploadingChange,
-  onUploaded,
-  onRemoveItem,
-  disabled = false,
-}: TaskAttachmentPickerProps) {
+export const TaskAttachmentPicker = forwardRef<
+  TaskAttachmentPickerHandle,
+  TaskAttachmentPickerProps
+>(function TaskAttachmentPicker(
+  {
+    attachments,
+    onChange,
+    onUploadingChange,
+    onUploaded,
+    onRemoveItem,
+    disabled = false,
+  },
+  ref
+) {
   const supabase = useMemo(() => createClient(), []);
   const { toast } = useToast();
 
@@ -143,6 +153,19 @@ export function TaskAttachmentPicker({
       onUploadingChange?.(false);
     }
   };
+
+  const processFilesRef = useRef(processFiles);
+  processFilesRef.current = processFiles;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      addFiles: (files: FileList | File[]) => {
+        void processFilesRef.current(files);
+      },
+    }),
+    []
+  );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -278,7 +301,7 @@ export function TaskAttachmentPicker({
               <span className="text-xs font-medium text-foreground/80">
                 {isDragging
                   ? "Thả ảnh hoặc tệp vào đây để đính kèm"
-                  : "Kéo thả ảnh / tài liệu vào đây hoặc chọn nút bên trên"}
+                  : "Kéo thả, dán ảnh (Ctrl+V) hoặc chọn nút bên trên"}
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground/80 mt-1">
@@ -410,4 +433,6 @@ export function TaskAttachmentPicker({
       />
     </>
   );
-}
+});
+
+TaskAttachmentPicker.displayName = "TaskAttachmentPicker";

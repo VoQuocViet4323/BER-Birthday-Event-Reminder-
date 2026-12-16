@@ -7,9 +7,12 @@ import { Plus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CreateTaskInput, TaskAttachment, TaskPriority } from "@/types/tasks";
 import { TASK_PRIORITY_META } from "@/lib/task-utils";
-import { deleteTaskAttachmentsFromStorage } from "@/lib/task-attachments";
+import {
+  deleteTaskAttachmentsFromStorage,
+  extractClipboardMediaFiles,
+} from "@/lib/task-attachments";
 import { RichTextEditor } from "./rich-text-editor";
-import { TaskAttachmentPicker } from "./task-attachment-picker";
+import { TaskAttachmentPicker, TaskAttachmentPickerHandle } from "./task-attachment-picker";
 import { TaskSchedulePicker } from "./task-schedule-picker";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
@@ -40,6 +43,7 @@ export function CreateTaskModal({
 
   const supabase = useMemo(() => createClient(), []);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const attachmentPickerRef = useRef<TaskAttachmentPickerHandle>(null);
   const unsavedUploadsRef = useRef<TaskAttachment[]>([]);
 
   const cleanupUnsavedUploads = useCallback(() => {
@@ -130,6 +134,19 @@ export function CreateTaskModal({
     title.trim() || contentHtml || dueAt || reminderEnabled || attachments.length > 0
   );
 
+  const handlePanelPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    // Nếu đang dán trực tiếp trong RichTextEditor thì editor đã tự xử lý onPasteFiles -> tránh tải trùng
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.('[data-task-richtext-editor="true"]')) {
+      return;
+    }
+    const pastedImages = extractClipboardMediaFiles(e.clipboardData);
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      attachmentPickerRef.current?.addFiles(pastedImages);
+    }
+  };
+
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -151,6 +168,7 @@ export function CreateTaskModal({
             exit={{ opacity: 0, y: 24, scale: 0.96 }}
             transition={{ type: "spring", damping: 28, stiffness: 360, mass: 0.85 }}
             onClick={(e) => e.stopPropagation()}
+            onPaste={handlePanelPaste}
             className="w-full max-w-2xl bg-card rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
           >
             {/* Header Panel Tạo Công Việc */}
@@ -243,12 +261,14 @@ export function CreateTaskModal({
                     onChange={setContentHtml}
                     minHeightClass="min-h-[150px]"
                     onQuickSubmit={() => handleSubmit()}
+                    onPasteFiles={(files) => attachmentPickerRef.current?.addFiles(files)}
                     disabled={isCreating}
                   />
                 </div>
 
                 {/* 4. Đính kèm Ảnh & Tệp tin */}
                 <TaskAttachmentPicker
+                  ref={attachmentPickerRef}
                   attachments={attachments}
                   onChange={setAttachments}
                   onUploadingChange={setIsUploadingFiles}

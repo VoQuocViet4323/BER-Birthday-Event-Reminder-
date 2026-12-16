@@ -196,6 +196,93 @@ export function findRemovedAttachments(
   return previous.filter((item) => !nextIds.has(item.id) && !nextUrls.has(item.url));
 }
 
+function formatClipboardImageName(mimeType: string, index: number, now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(
+    now.getHours()
+  )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const lower = (mimeType || "").toLowerCase();
+  const ext = lower.includes("jpeg") || lower.includes("jpg")
+    ? "jpg"
+    : lower.includes("webp")
+      ? "webp"
+      : lower.includes("gif")
+        ? "gif"
+        : "png";
+  const suffix = index > 0 ? `-${index + 1}` : "";
+  return `anh-dan-${stamp}${suffix}.${ext}`;
+}
+
+/**
+ * Trích xuất danh sách ảnh/tệp từ Clipboard khi người dùng bấm Ctrl+V (chụp màn hình Win+Shift+S,
+ * Copy Image từ trình duyệt/Zalo/Word, hoặc copy file ảnh từ Explorer/Finder).
+ * - Tự động loại bỏ trùng lặp giữa `clipboardData.items` và `clipboardData.files`
+ * - Đặt tên tiếng Việt có mốc thời gian cho ảnh chụp màn hình chưa có tên rõ ràng
+ */
+export function extractClipboardMediaFiles(
+  clipboardData: DataTransfer | null | undefined,
+  now: Date = new Date()
+): File[] {
+  if (!clipboardData) return [];
+
+  const collected: File[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUniqueFile = (rawFile: File | null | undefined) => {
+    if (!rawFile || rawFile.size === 0) return;
+    const isImage =
+      (rawFile.type || "").toLowerCase().startsWith("image/") ||
+      detectAttachmentKind(rawFile) === "image";
+    if (!isImage) return;
+
+    const dedupeKey = `${rawFile.type}:${rawFile.size}:${rawFile.lastModified || 0}:${rawFile.name || ""}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+
+    const rawName = (rawFile.name || "").trim();
+    const isGenericScreenshotName =
+      !rawName ||
+      /^image\.(png|jpe?g|webp|gif|bmp)$/i.test(rawName) ||
+      /^blob$/i.test(rawName);
+
+    if (isGenericScreenshotName && typeof File !== "undefined") {
+      try {
+        const renamed = new File(
+          [rawFile],
+          formatClipboardImageName(rawFile.type || "image/png", collected.length, now),
+          {
+            type: rawFile.type || "image/png",
+            lastModified: rawFile.lastModified || now.getTime(),
+          }
+        );
+        collected.push(renamed);
+        return;
+      } catch {
+        // Fallback giữ nguyên rawFile nếu môi trường không hỗ trợ constructor File
+      }
+    }
+
+    collected.push(rawFile);
+  };
+
+  if (clipboardData.items && clipboardData.items.length > 0) {
+    for (let i = 0; i < clipboardData.items.length; i += 1) {
+      const item = clipboardData.items[i];
+      if (item && item.kind === "file") {
+        pushUniqueFile(item.getAsFile());
+      }
+    }
+  }
+
+  if (collected.length === 0 && clipboardData.files && clipboardData.files.length > 0) {
+    for (let i = 0; i < clipboardData.files.length; i += 1) {
+      pushUniqueFile(clipboardData.files[i]);
+    }
+  }
+
+  return collected;
+}
+
 /**
  * Phân loại tệp là hình ảnh hay tài liệu/tệp khác
  */

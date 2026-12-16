@@ -22,6 +22,7 @@ import {
 import {
   compressFileWithGzipIfBeneficial,
   detectAttachmentKind,
+  extractClipboardMediaFiles,
   findRemovedAttachments,
   formatAttachmentSize,
   getAttachmentBadgeTheme,
@@ -594,6 +595,35 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       ];
       const removed = findRemovedAttachments(prev, [prev[0]]);
       expect(removed.map((r) => r.id)).toEqual(["a2"]);
+    });
+
+    it("extractClipboardMediaFiles trích xuất ảnh chụp màn hình, đổi tên theo thời gian và loại bỏ trùng lặp", () => {
+      const fixedNow = new Date(2026, 11, 16, 7, 30, 5);
+      const screenshot = new File([new Uint8Array([1, 2, 3, 4])], "image.png", {
+        type: "image/png",
+        lastModified: 1700000000000,
+      });
+      const namedPhoto = new File([new Uint8Array([5, 6, 7])], "so-thu-tien.jpg", {
+        type: "image/jpeg",
+        lastModified: 1700000000001,
+      });
+      const textFile = new File(["hello"], "note.txt", { type: "text/plain" });
+
+      const fakeClipboard = {
+        items: [
+          { kind: "file", getAsFile: () => screenshot },
+          { kind: "file", getAsFile: () => screenshot }, // Trùng lặp -> phải loại bỏ
+          { kind: "file", getAsFile: () => namedPhoto },
+          { kind: "file", getAsFile: () => textFile }, // Không phải ảnh -> bỏ qua
+          { kind: "string", getAsFile: () => null },
+        ],
+        files: [screenshot, namedPhoto],
+      } as unknown as DataTransfer;
+
+      const extracted = extractClipboardMediaFiles(fakeClipboard, fixedNow);
+      expect(extracted).toHaveLength(2);
+      expect(extracted[0].name).toBe("anh-dan-20261216-073005.png");
+      expect(extracted[1].name).toBe("so-thu-tien.jpg");
     });
   });
 });

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sanitizeTaskHtml } from "@/lib/task-utils";
+import { extractClipboardMediaFiles } from "@/lib/task-attachments";
 
 interface RichTextEditorProps {
   value: string;
@@ -25,6 +26,7 @@ interface RichTextEditorProps {
   placeholder?: string;
   minHeightClass?: string;
   onQuickSubmit?: () => void;
+  onPasteFiles?: (files: File[]) => void;
   disabled?: boolean;
 }
 
@@ -69,6 +71,7 @@ export function RichTextEditor({
   placeholder = "Viết chi tiết công việc cần làm... (Bôi đen chữ rồi bấm Ctrl+B đậm, Ctrl+I nghiêng, Ctrl+U gạch chân)",
   minHeightClass = "min-h-[150px]",
   onQuickSubmit,
+  onPasteFiles,
   disabled = false,
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -299,8 +302,19 @@ export function RichTextEditor({
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
+
+    // 1. Tự động nhận diện ảnh copy / ảnh chụp màn hình (Win+Shift+S, Copy Image...) để đính kèm ngay
+    const pastedImages = extractClipboardMediaFiles(e.clipboardData);
     const htmlData = e.clipboardData.getData("text/html");
     const textData = e.clipboardData.getData("text/plain");
+
+    if (pastedImages.length > 0 && onPasteFiles) {
+      onPasteFiles(pastedImages);
+      // Nếu clipboard chỉ chứa ảnh (không có văn bản đi kèm) -> kết thúc gọn, không chèn ký tự thừa
+      if (!textData || !textData.trim()) {
+        return;
+      }
+    }
 
     if (htmlData) {
       // Dán HTML đã được làm sạch style nền/màu lạ và XSS
@@ -619,6 +633,7 @@ export function RichTextEditor({
       {/* Vùng soạn thảo WYSIWYG trực quan */}
       <div
         ref={editorRef}
+        data-task-richtext-editor="true"
         contentEditable={!disabled}
         suppressContentEditableWarning
         role="textbox"
@@ -640,9 +655,18 @@ export function RichTextEditor({
       {/* Gợi ý phím tắt tinh tế ở chân editor */}
       <div className="px-3.5 py-1.5 border-t border-border/40 bg-card/40 rounded-b-2xl flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground/80">
         <span className="truncate">
-          Bôi đen chữ rồi bấm <kbd className="font-mono font-semibold text-foreground/80">Ctrl+B</kbd> đậm,{" "}
-          <kbd className="font-mono font-semibold text-foreground/80">Ctrl+I</kbd> nghiêng,{" "}
-          <kbd className="font-mono font-semibold text-foreground/80">Ctrl+U</kbd> gạch chân
+          Bôi đen chữ bấm <kbd className="font-mono font-semibold text-foreground/80">Ctrl+B</kbd> đậm,{" "}
+          <kbd className="font-mono font-semibold text-foreground/80">Ctrl+I</kbd> nghiêng
+          {onPasteFiles ? (
+            <>
+              {" • "}
+              <kbd className="font-mono font-semibold text-foreground/80">Ctrl+V</kbd> dán ảnh trực tiếp
+            </>
+          ) : (
+            <>
+              , <kbd className="font-mono font-semibold text-foreground/80">Ctrl+U</kbd> gạch chân
+            </>
+          )}
         </span>
         {onQuickSubmit && (
           <span className="hidden sm:inline shrink-0 text-muted-foreground/70">
