@@ -147,24 +147,29 @@ export async function compressFileWithGzipIfBeneficial(
   }
 
   try {
-    const compressedStream = file.stream().pipeThrough(new CompressionStream("gzip"));
-    const gzBlob = await new Response(compressedStream, {
-      headers: { "Content-Type": "application/gzip" },
-    }).blob();
+    const runGzip = async (): Promise<{ blob: Blob; compressed: boolean }> => {
+      const compressedStream = file.stream().pipeThrough(new CompressionStream("gzip"));
+      const gzBlob = await new Response(compressedStream, {
+        headers: { "Content-Type": "application/gzip" },
+      }).blob();
 
-    const savedBytes = file.size - gzBlob.size;
-    const savedRatio = file.size > 0 ? savedBytes / file.size : 0;
+      const savedBytes = file.size - gzBlob.size;
+      const savedRatio = file.size > 0 ? savedBytes / file.size : 0;
 
-    if (savedBytes >= GZIP_MIN_SAVED_BYTES && savedRatio >= GZIP_MIN_SAVED_RATIO) {
-      // Kiểm chứng toàn vẹn dữ liệu (round-trip): giải nén thử phải khớp tuyệt đối 100% số byte gốc
-      const verifyStream = gzBlob.stream().pipeThrough(new DecompressionStream("gzip"));
-      const verifiedBlob = await new Response(verifyStream).blob();
-      if (verifiedBlob.size === file.size) {
-        return { blob: gzBlob, compressed: true };
+      if (savedBytes >= GZIP_MIN_SAVED_BYTES && savedRatio >= GZIP_MIN_SAVED_RATIO) {
+        // Kiểm chứng toàn vẹn dữ liệu (round-trip): giải nén thử phải khớp tuyệt đối 100% số byte gốc
+        const verifyStream = gzBlob.stream().pipeThrough(new DecompressionStream("gzip"));
+        const verifiedBlob = await new Response(verifyStream).blob();
+        if (verifiedBlob.size === file.size) {
+          return { blob: gzBlob, compressed: true };
+        }
       }
-    }
+      return { blob: file, compressed: false };
+    };
+
+    return await withTimeout(runGzip(), 8000, "Gzip timeout");
   } catch {
-    // Trình duyệt không hỗ trợ hoặc kiểm chứng không đạt -> giữ nguyên tệp gốc 100% an toàn
+    // Trình duyệt không hỗ trợ, chậm hoặc kiểm chứng không đạt -> giữ nguyên tệp gốc 100% an toàn
   }
 
   return { blob: file, compressed: false };
@@ -592,8 +597,9 @@ export async function uploadTaskAttachmentWithFallback(
     };
   }
 
-  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU (tự động nén Gzip nếu giảm >= 25% trên Storage)
+  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU (tự động nén Gzip nếu giảm >= 25% trên Storage, lỗi thì tự thử lại tệp gốc)
   const originalMime = file.type || "application/octet-stream";
+  let lastStorageError = "";
 
   if (isConfigured && supabase?.storage && userId) {
     try {
@@ -603,44 +609,59 @@ export async function uploadTaskAttachmentWithFallback(
       );
       const rand = Math.random().toString(36).slice(2, 8);
       const safeName = sanitizeStorageFileName(file.name);
-      const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${compressed ? ".gz" : ""}`;
+      const tryUpload = async (blobToSend: Blob, isGz: boolean) => {
+        const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${isGz ? ".gz" : ""}`;
+        const uploadRes = (await withTimeout(
+          supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, blobToSend, {
+            cacheControl: "31536000",
+            upsert: false,
+            contentType: isGz ? "application/gzip" : originalMime,
+          }),
+          30000,
+          `Tải tệp "${file.name}" lên quá thời gian chờ.`
+        )) as { error?: any };
+        return { storagePath, error: uploadRes?.error };
+      };
 
-      const uploadRes = (await withTimeout(
-        supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, payloadBlob, {
-          cacheControl: "31536000",
-          upsert: false,
-          contentType: compressed ? "application/gzip" : originalMime,
-        }),
-        30000,
-        `Tải tệp "${file.name}" lên quá thời gian chờ.`
-      )) as { error?: any };
+      let attempt = await tryUpload(payloadBlob, compressed);
+      let usedCompressed = compressed;
+      let usedSize = payloadBlob.size || file.size;
 
-      if (!uploadRes?.error) {
+      // Nếu bản Gzip bị Storage từ chối (VD: bucket hạn chế MIME application/gzip), tự động thử đẩy tệp gốc
+      if (attempt.error && compressed) {
+        attempt = await tryUpload(file, false);
+        usedCompressed = false;
+        usedSize = file.size;
+      }
+
+      if (!attempt.error) {
         const { data } = supabase.storage
           .from(TASK_ATTACHMENTS_BUCKET)
-          .getPublicUrl(storagePath);
+          .getPublicUrl(attempt.storagePath);
         if (data?.publicUrl) {
           return {
             id: generateAttachmentId(),
             name: file.name,
             url: data.publicUrl,
             type: originalMime,
-            size: payloadBlob.size || file.size,
+            size: usedSize,
             original_size: file.size,
-            compressed: compressed ? true : undefined,
+            compressed: usedCompressed ? true : undefined,
             kind: "file",
-            storage_path: storagePath,
+            storage_path: attempt.storagePath,
             uploaded_at: nowIso,
           };
         }
       } else {
+        lastStorageError = String(attempt.error?.message || attempt.error || "");
         console.warn(
           "Lỗi upload Supabase Storage task-attachments (file):",
-          uploadRes.error.message || uploadRes.error
+          lastStorageError
         );
       }
     } catch (err: any) {
-      console.warn("Ngoại lệ khi upload tệp công việc:", err?.message || err);
+      lastStorageError = String(err?.message || err || "");
+      console.warn("Ngoại lệ khi upload tệp công việc:", lastStorageError);
     }
   }
 
@@ -659,8 +680,27 @@ export async function uploadTaskAttachmentWithFallback(
     };
   }
 
+  const lowerErr = lastStorageError.toLowerCase();
+  if (lowerErr.includes("bucket") || lowerErr.includes("not found")) {
+    throw new Error(
+      `Bucket "${TASK_ATTACHMENTS_BUCKET}" chưa được tạo trên Supabase. Hãy chạy file SQL 20261211_029_task_attachments.sql trong Supabase SQL Editor.`
+    );
+  }
+  if (lowerErr.includes("row-level security") || lowerErr.includes("policy") || lowerErr.includes("unauthorized")) {
+    throw new Error(
+      `Không có quyền tải tệp lên Supabase Storage (${lastStorageError}). Hãy chạy lại SQL 20261211_029_task_attachments.sql và đăng nhập lại.`
+    );
+  }
+  if (!userId && isConfigured) {
+    throw new Error(
+      `Phiên đăng nhập chưa sẵn sàng để tải tệp lớn "${file.name}". Vui lòng tải lại trang hoặc đăng nhập lại.`
+    );
+  }
+
   throw new Error(
-    `Chưa kết nối được kho lưu trữ Supabase cho tệp lớn "${file.name}". Vui lòng chạy file SQL 20261211_029_task_attachments.sql trên Supabase.`
+    lastStorageError
+      ? `Không thể tải tệp "${file.name}": ${lastStorageError}`
+      : `Chưa kết nối được kho lưu trữ Supabase cho tệp lớn "${file.name}". Vui lòng chạy file SQL 20261211_029_task_attachments.sql trên Supabase.`
   );
 }
 

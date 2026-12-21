@@ -1,7 +1,8 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   Download,
   FileText,
   FileUp,
@@ -58,13 +59,14 @@ export const TaskAttachmentPicker = forwardRef<
   const supabase = useMemo(() => createClient(), []);
   const { toast } = useToast();
 
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputId = useId();
+  const fileInputId = useId();
 
   const [isDragging, setIsDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(
     null
   );
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const images = useMemo(
@@ -86,13 +88,16 @@ export const TaskAttachmentPicker = forwardRef<
     if (incoming.length === 0) return;
 
     if (remainingSlots <= 0) {
+      const msg = `Tối đa ${MAX_TASK_ATTACHMENTS} tệp/ảnh cho mỗi công việc.`;
+      setUploadError(msg);
       toast({
-        title: `Tối đa ${MAX_TASK_ATTACHMENTS} tệp/ảnh cho mỗi công việc.`,
+        title: msg,
         variant: "warning",
       });
       return;
     }
 
+    setUploadError(null);
     const filesToUpload = incoming.slice(0, remainingSlots);
     if (incoming.length > remainingSlots) {
       toast({
@@ -109,11 +114,16 @@ export const TaskAttachmentPicker = forwardRef<
       try {
         const { data } = await supabase.auth.getSession();
         userId = data?.session?.user?.id || null;
+        if (!userId) {
+          const userRes = await supabase.auth.getUser();
+          userId = userRes?.data?.user?.id || null;
+        }
       } catch {
         userId = null;
       }
 
       const uploaded: TaskAttachment[] = [];
+      const errors: string[] = [];
       let completed = 0;
 
       for (const file of filesToUpload) {
@@ -121,14 +131,20 @@ export const TaskAttachmentPicker = forwardRef<
           const item = await uploadTaskAttachmentWithFallback(supabase, userId, file);
           uploaded.push(item);
         } catch (err: any) {
+          const msg = err?.message || `Không thể tải lên "${file.name}"`;
+          errors.push(msg);
           toast({
-            title: err?.message || `Không thể tải lên "${file.name}"`,
+            title: msg,
             variant: "error",
           });
         } finally {
           completed += 1;
           setUploadProgress({ done: completed, total: filesToUpload.length });
         }
+      }
+
+      if (errors.length > 0) {
+        setUploadError(errors[0]);
       }
 
       if (uploaded.length > 0) {
@@ -168,11 +184,12 @@ export const TaskAttachmentPicker = forwardRef<
   );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
-    }
-    // Reset value để có thể chọn lại cùng 1 tệp nếu vừa xóa
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+    // Reset value sau khi đã sao chép mảng File để có thể chọn lại cùng 1 tệp nếu vừa xóa
     e.target.value = "";
+    if (selectedFiles.length > 0) {
+      void processFiles(selectedFiles);
+    }
   };
 
   const handleRemove = (item: TaskAttachment) => {
@@ -238,44 +255,51 @@ export const TaskAttachmentPicker = forwardRef<
           </div>
 
           <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={disabled || isUploading || isAtLimit}
-              onClick={() => imageInputRef.current?.click()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/18 text-primary text-xs font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            <label
+              htmlFor={disabled || isUploading || isAtLimit ? undefined : imageInputId}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/18 text-primary text-xs font-semibold transition-all active:scale-95 touch-manipulation whitespace-nowrap select-none",
+                disabled || isUploading || isAtLimit
+                  ? "opacity-45 cursor-not-allowed pointer-events-none"
+                  : "cursor-pointer"
+              )}
             >
               <ImagePlus className="w-3.5 h-3.5 shrink-0" />
               <span>Tải ảnh</span>
-            </button>
+            </label>
 
-            <button
-              type="button"
-              disabled={disabled || isUploading || isAtLimit}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/18 text-sky-600 dark:text-sky-400 text-xs font-semibold transition-all active:scale-95 cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            <label
+              htmlFor={disabled || isUploading || isAtLimit ? undefined : fileInputId}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/18 text-sky-600 dark:text-sky-400 text-xs font-semibold transition-all active:scale-95 touch-manipulation whitespace-nowrap select-none",
+                disabled || isUploading || isAtLimit
+                  ? "opacity-45 cursor-not-allowed pointer-events-none"
+                  : "cursor-pointer"
+              )}
             >
               <FileUp className="w-3.5 h-3.5 shrink-0" />
               <span>Tải file</span>
-            </button>
+            </label>
           </div>
         </div>
 
-        {/* Input ẩn cho Ảnh và Tệp */}
+        {/* Input sr-only kết nối trực tiếp qua label htmlFor -> mở hộp thoại OS ổn định 100% trên cả PC & iOS/Android */}
         <input
-          ref={imageInputRef}
+          id={imageInputId}
           type="file"
           accept="image/*"
           multiple
-          className="hidden"
+          disabled={disabled || isUploading || isAtLimit}
+          className="sr-only"
           onChange={handleInputChange}
           aria-label="Chọn hình ảnh đính kèm"
         />
         <input
-          ref={fileInputRef}
+          id={fileInputId}
           type="file"
-          accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.zip,.rar,.7z,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/*,audio/*,video/*"
           multiple
-          className="hidden"
+          disabled={disabled || isUploading || isAtLimit}
+          className="sr-only"
           onChange={handleInputChange}
           aria-label="Chọn tệp tin đính kèm"
         />
@@ -290,11 +314,29 @@ export const TaskAttachmentPicker = forwardRef<
           </div>
         )}
 
+        {/* Thông báo lỗi trực quan ngay trong vùng tải tệp (không bao giờ bị ẩn sau modal) */}
+        {uploadError && !isUploading && (
+          <div className="flex items-start justify-between gap-2 px-3 py-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-xs text-rose-500 dark:text-rose-400">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-relaxed break-words">{uploadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUploadError(null)}
+              className="p-0.5 rounded-md hover:bg-rose-500/15 shrink-0 cursor-pointer"
+              aria-label="Đóng thông báo lỗi"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Vùng gợi ý kéo thả gọn gàng khi chưa có tệp nào */}
         {attachments.length === 0 && !isUploading && (
-          <div
-            onClick={() => !disabled && fileInputRef.current?.click()}
-            className="rounded-xl border border-dashed border-border/80 hover:border-primary/45 bg-background/40 hover:bg-background/70 px-3 py-3.5 text-center transition-colors cursor-pointer"
+          <label
+            htmlFor={disabled || isAtLimit ? undefined : fileInputId}
+            className="block rounded-xl border border-dashed border-border/80 hover:border-primary/45 bg-background/40 hover:bg-background/70 px-3 py-3.5 text-center transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-center gap-2 text-muted-foreground">
               <UploadCloud className="w-4 h-4 text-primary/80 shrink-0" />
@@ -308,7 +350,7 @@ export const TaskAttachmentPicker = forwardRef<
               Tự động nén ảnh & tài liệu siêu nhẹ • Tối đa{" "}
               {formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}/tệp
             </p>
-          </div>
+          </label>
         )}
 
         {/* Lưới xem trước Hình ảnh đã đính kèm */}
