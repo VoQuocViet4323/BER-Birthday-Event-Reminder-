@@ -82,10 +82,10 @@ export function DeleteTaskModal({
 
   const description =
     mode === "empty_trash"
-      ? `Toàn bộ ${trashCount} công việc trong Thùng rác sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu và không thể khôi phục.`
+      ? `Toàn bộ ${trashCount} công việc cùng tất cả ảnh và tệp đính kèm trong Thùng rác sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu & bộ nhớ lưu trữ để thu hồi dung lượng.`
       : mode === "permanent"
-        ? "Công việc này sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu ngay lập tức và không thể khôi phục."
-        : `Công việc sẽ được lưu tạm trong Thùng rác ${TRASH_RETENTION_DAYS} ngày rồi tự động xóa vĩnh viễn. Bạn có thể khôi phục bất cứ lúc nào.`;
+        ? "Công việc này cùng toàn bộ ảnh và tệp đính kèm sẽ bị xóa vĩnh viễn khỏi cơ sở dữ liệu & bộ nhớ lưu trữ ngay lập tức để thu hồi dung lượng."
+        : `Công việc sẽ được giữ tạm trong Thùng rác ${TRASH_RETENTION_DAYS} ngày (vẫn khôi phục được), sau đó hệ thống sẽ tự động xóa vĩnh viễn cả công việc lẫn ảnh/tệp đính kèm để thu hồi dung lượng.`;
 
   const confirmLabel =
     mode === "empty_trash"

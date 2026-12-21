@@ -44,6 +44,7 @@ import {
 } from "@/lib/task-utils";
 import {
   deleteTaskAttachmentsFromStorage,
+  drainStorageCleanupQueue,
   normalizeTaskAttachments,
 } from "@/lib/task-attachments";
 import { sendEmail } from "@/lib/email/mailer";
@@ -334,6 +335,9 @@ async function handleCheckReminders(request: Request) {
  */
 async function handleGlobalCronCheck(admin: any, currentTimeStr: string, now: Date) {
   try {
+    // 0. Dọn toàn bộ công việc quá 30 ngày trong Thùng rác của MỌI user & thu hồi 100% file Storage (kể cả khi không mở web)
+    await purgeAllExpiredTrashedTasksAndDrainStorage(admin, now);
+
     const { data: userSettings, error: settingsErr } = await admin
       .from("user_settings")
       .select("*, profiles(*)")
@@ -931,6 +935,7 @@ async function checkAndSendDueTaskReminders(
           }
         }
       }
+      await drainStorageCleanupQueue(client, userId).catch(() => {});
     } catch {
       // Bỏ qua nếu cột deleted_at / attachments chưa được migrate
     }
@@ -1027,5 +1032,42 @@ async function checkAndSendDueTaskReminders(
   } catch (err) {
     console.warn("Task reminder check skipped:", err);
     return { sent: false, tasks: [] };
+  }
+}
+
+/**
+ * Dọn sạch toàn hệ thống (24/7) các công việc trong Thùng rác quá 30 ngày + thu hồi 100% ảnh/tệp trên Supabase Storage
+ * và xả sạch hàng đợi storage_cleanup_queue do pg_cron / trigger PostgreSQL ghi nhận.
+ */
+async function purgeAllExpiredTrashedTasksAndDrainStorage(admin: any, now: Date): Promise<void> {
+  try {
+    const cutoffIso = new Date(now.getTime() - 30 * 24 * 60 * 60_000).toISOString();
+    const { data: expiredRows } = await (admin as any)
+      .from("tasks")
+      .select("id, attachments")
+      .not("deleted_at", "is", null)
+      .lte("deleted_at", cutoffIso)
+      .limit(200);
+
+    if (Array.isArray(expiredRows) && expiredRows.length > 0) {
+      const expiredIds = expiredRows.map((row: any) => row.id).filter(Boolean);
+      const { error: purgeErr } = await (admin as any)
+        .from("tasks")
+        .delete()
+        .in("id", expiredIds);
+
+      if (!purgeErr) {
+        const expiredAttachments = expiredRows.flatMap((row: any) =>
+          normalizeTaskAttachments(row?.attachments)
+        );
+        if (expiredAttachments.length > 0) {
+          await deleteTaskAttachmentsFromStorage(admin, expiredAttachments).catch(() => {});
+        }
+      }
+    }
+
+    await drainStorageCleanupQueue(admin, null).catch(() => {});
+  } catch {
+    // Bỏ qua an toàn nếu bảng/cột chưa migrate
   }
 }

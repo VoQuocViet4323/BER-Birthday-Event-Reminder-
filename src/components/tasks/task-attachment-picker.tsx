@@ -347,7 +347,7 @@ export const TaskAttachmentPicker = forwardRef<
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground/80 mt-1">
-              Tự động nén ảnh & tài liệu siêu nhẹ • Tối đa{" "}
+              Tự động nén ảnh & tài liệu siêu nhẹ • Dưới{" "}
               {formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)}/tệp
             </p>
           </label>

@@ -18,6 +18,7 @@ import {
 } from "@/lib/task-utils";
 import {
   deleteTaskAttachmentsFromStorage,
+  drainStorageCleanupQueue,
   findRemovedAttachments,
   normalizeTaskAttachments,
 } from "@/lib/task-attachments";
@@ -182,6 +183,8 @@ export function useTasks() {
             }
           }
         }
+        // Xả thêm hàng đợi storage_cleanup_queue (nếu pg_cron vừa xóa bản ghi quá 30 ngày trong nền)
+        drainStorageCleanupQueue(supabase, currentUserId).catch(() => {});
       } catch {
         // Bỏ qua an toàn nếu cột deleted_at / attachments chưa được migrate
       }
@@ -747,13 +750,29 @@ export function useTasks() {
     },
   });
 
-  // 6. Xóa VĨNH VIỄN 1 công việc khỏi cơ sở dữ liệu (từ Thùng rác)
+  // 6. Xóa VĨNH VIỄN 1 công việc khỏi cơ sở dữ liệu + tự động xóa sạch toàn bộ ảnh/file trên Storage
   const permanentlyDeleteTaskMutation = useMutation({
     mutationFn: async (task: TaskItem) => {
       if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
         const next = readLocalTasks(currentUserId).filter((t) => t.id !== task.id);
         writeLocalTasks(currentUserId, next);
         return task;
+      }
+
+      // Đọc chắc chắn danh sách attachments mới nhất từ DB trước khi xóa dòng để không bỏ sót file nào
+      let attachmentsToDelete = normalizeTaskAttachments(task.attachments);
+      try {
+        const { data: freshRow } = await (supabase as any)
+          .from("tasks")
+          .select("attachments")
+          .eq("id", task.id)
+          .eq("user_id", currentUserId)
+          .maybeSingle();
+        if (freshRow?.attachments) {
+          attachmentsToDelete = normalizeTaskAttachments(freshRow.attachments);
+        }
+      } catch {
+        // Dùng attachments từ client cache nếu cột chưa migrate
       }
 
       const { error } = await (supabase as any)
@@ -765,9 +784,9 @@ export function useTasks() {
       if (error && !isMissingTasksTableError(error)) {
         throw error;
       }
-      // Dọn tệp đính kèm trên Supabase Storage (không chặn UX nếu lỗi mạng nhẹ)
-      if (task.attachments && task.attachments.length > 0) {
-        deleteTaskAttachmentsFromStorage(supabase, task.attachments).catch(() => {});
+      // Thu hồi dung lượng Storage ngay lập tức sau khi DB đã xóa thành công
+      if (attachmentsToDelete.length > 0) {
+        await deleteTaskAttachmentsFromStorage(supabase, attachmentsToDelete);
       }
       return task;
     },
@@ -794,18 +813,34 @@ export function useTasks() {
     },
   });
 
-  // 7. Dọn sạch toàn bộ Thùng rác ngay lập tức
+  // 7. Dọn sạch toàn bộ Thùng rác ngay lập tức + thu hồi 100% ảnh/tệp trên Storage
   const emptyTrashMutation = useMutation({
     mutationFn: async () => {
       const currentList = queryClient.getQueryData<TaskItem[]>(queryKey) || readLocalTasks(currentUserId);
-      const trashedAttachments = currentList
+      let trashedAttachments = currentList
         .filter((t) => Boolean(t.deleted_at))
-        .flatMap((t) => t.attachments || []);
+        .flatMap((t) => normalizeTaskAttachments(t.attachments));
 
       if (!isSupabaseConfigured() || !currentUserId || usingLocalFallback) {
         const next = readLocalTasks(currentUserId).filter((t) => !t.deleted_at);
         writeLocalTasks(currentUserId, next);
         return;
+      }
+
+      // Lấy danh sách attachments mới nhất từ DB cho toàn bộ công việc trong Thùng rác
+      try {
+        const { data: trashedRows } = await (supabase as any)
+          .from("tasks")
+          .select("attachments")
+          .eq("user_id", currentUserId)
+          .not("deleted_at", "is", null);
+        if (Array.isArray(trashedRows)) {
+          trashedAttachments = trashedRows.flatMap((row: any) =>
+            normalizeTaskAttachments(row?.attachments)
+          );
+        }
+      } catch {
+        // Fallback sang cache nếu cột chưa migrate
       }
 
       const { error } = await (supabase as any)
@@ -818,8 +853,9 @@ export function useTasks() {
         throw error;
       }
       if (trashedAttachments.length > 0) {
-        deleteTaskAttachmentsFromStorage(supabase, trashedAttachments).catch(() => {});
+        await deleteTaskAttachmentsFromStorage(supabase, trashedAttachments);
       }
+      await drainStorageCleanupQueue(supabase, currentUserId);
     },
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey });

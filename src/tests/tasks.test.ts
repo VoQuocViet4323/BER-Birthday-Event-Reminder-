@@ -21,8 +21,11 @@ import {
 } from "../lib/email/template-builder";
 import {
   compressFileWithGzipIfBeneficial,
+  deleteTaskAttachmentsFromStorage,
   detectAttachmentKind,
+  drainStorageCleanupQueue,
   extractClipboardMediaFiles,
+  extractTaskAttachmentStoragePaths,
   findRemovedAttachments,
   formatAttachmentSize,
   getAttachmentBadgeTheme,
@@ -30,8 +33,10 @@ import {
   getCompressionSavingsPercent,
   isBlockedExecutableFile,
   isGzipCandidateFile,
+  MAX_TASK_FILE_SIZE_BYTES,
   normalizeTaskAttachments,
   sanitizeStorageFileName,
+  uploadTaskAttachmentWithFallback,
 } from "../lib/task-attachments";
 import { TaskItem } from "../types/tasks";
 
@@ -624,6 +629,109 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
       expect(extracted).toHaveLength(2);
       expect(extracted[0].name).toBe("anh-dan-20261216-073005.png");
       expect(extracted[1].name).toBe("so-thu-tien.jpg");
+    });
+
+    it("mở rộng giới hạn tệp < 50MB và chặn tệp >= 50MB rõ ràng", async () => {
+      expect(MAX_TASK_FILE_SIZE_BYTES).toBe(50 * 1024 * 1024);
+      // Chấp nhận tên file nén dạng .exe.zip (đuôi cuối là .zip)
+      expect(isBlockedExecutableFile("KSK_VanTay_Offline.exe.zip")).toBe(false);
+
+      // Tạo đối tượng File giả lập kích thước đúng 50MB -> phải bị chặn
+      const oversizedFile = new File(["x"], "huge.zip", { type: "application/zip" });
+      Object.defineProperty(oversizedFile, "size", { value: 50 * 1024 * 1024 });
+
+      await expect(
+        uploadTaskAttachmentWithFallback(null, "u-1", oversizedFile)
+      ).rejects.toThrow("nhỏ hơn 50 MB");
+    });
+
+    it("extractTaskAttachmentStoragePaths, deleteTaskAttachmentsFromStorage và drainStorageCleanupQueue xóa đúng tệp trên Storage", async () => {
+      const paths = extractTaskAttachmentStoragePaths([
+        {
+          id: "1",
+          name: "a.zip",
+          url: "https://demo.supabase.co/storage/v1/object/public/task-attachments/u1/file-1-a.zip",
+          type: "application/zip",
+          size: 1000,
+          kind: "file",
+          storage_path: "u1/file-1-a.zip",
+        },
+        {
+          id: "2",
+          name: "b.png",
+          url: "https://demo.supabase.co/storage/v1/object/public/task-attachments/u1/img-2-b.png?t=123",
+          type: "image/png",
+          size: 500,
+          kind: "image",
+        },
+        {
+          id: "3",
+          name: "local.png",
+          url: "data:image/png;base64,abc",
+          type: "image/png",
+          size: 100,
+          kind: "image",
+        },
+      ]);
+      expect(paths).toEqual(["u1/file-1-a.zip", "u1/img-2-b.png"]);
+
+      const removedBatches: string[][] = [];
+      const clearedQueueIds: string[][] = [];
+      const fakeSupabase = {
+        storage: {
+          from: () => ({
+            remove: async (batch: string[]) => {
+              removedBatches.push(batch);
+              return { error: null };
+            },
+          }),
+        },
+        from: () => ({
+          select: () => ({
+            order: () => ({
+              limit: () => ({
+                eq: async () => ({
+                  data: [
+                    { id: "q1", bucket_id: "task-attachments", object_path: "u1/expired-1.zip" },
+                    { id: "q2", bucket_id: "task-attachments", object_path: "u1/expired-2.png" },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+          delete: () => ({
+            eq: () => ({
+              in: async () => ({ error: null }),
+            }),
+            in: async (_col: string, ids: string[]) => {
+              clearedQueueIds.push(ids);
+              return { error: null };
+            },
+          }),
+        }),
+      };
+
+      const directRemoved = await deleteTaskAttachmentsFromStorage(fakeSupabase, [
+        {
+          id: "1",
+          name: "a.zip",
+          url: "https://demo.supabase.co/storage/v1/object/public/task-attachments/u1/file-1-a.zip",
+          type: "application/zip",
+          size: 1000,
+          kind: "file",
+          storage_path: "u1/file-1-a.zip",
+        },
+      ]);
+      expect(directRemoved).toEqual(["u1/file-1-a.zip"]);
+
+      const drainedCount = await drainStorageCleanupQueue(fakeSupabase, "u1");
+      expect(drainedCount).toBe(2);
+      expect(removedBatches).toEqual([
+        ["u1/file-1-a.zip"],
+        ["u1/expired-1.zip", "u1/expired-2.png"],
+      ]);
+      expect(clearedQueueIds).toEqual([["q1", "q2"]]);
     });
   });
 });

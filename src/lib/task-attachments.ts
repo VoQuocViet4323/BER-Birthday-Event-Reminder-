@@ -13,13 +13,14 @@ import { compressDiaryImage, isValidImageFile } from "./image-utils";
 
 export const TASK_ATTACHMENTS_BUCKET = "task-attachments";
 export const MAX_TASK_ATTACHMENTS = 10;
-export const MAX_TASK_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB / tệp (tối ưu cho gói Supabase Free 1GB)
+export const MAX_TASK_FILE_SIZE_BYTES = 50 * 1024 * 1024; // Giới hạn < 50MB / tệp (trần tối đa Supabase Free)
 export const MAX_FALLBACK_FILE_BYTES = 800 * 1024; // 800KB cho fallback Base64 (giữ DB Free 500MB siêu gọn)
 
 const IMAGE_FAST_PATH_MAX_BYTES = 150 * 1024; // Giữ nguyên gốc nếu ảnh đã nhẹ <= 150KB (0 mất chất lượng)
 const IMAGE_SECOND_PASS_THRESHOLD_BYTES = 650 * 1024; // Chỉ nén thêm tầng 2 khi ảnh sau nén vẫn > 650KB (giữ độ nét cao)
 const SMALL_PNG_PRESERVE_BYTES = 300 * 1024; // Bảo toàn PNG chữ sắc nét <= 300KB nếu trình duyệt không hỗ trợ WebP
 const GZIP_MIN_RAW_BYTES = 16 * 1024; // Chỉ thử nén Gzip với tệp >= 16KB
+const GZIP_MAX_RAW_BYTES = 15 * 1024 * 1024; // Không nén Gzip trên RAM trình duyệt với tệp > 15MB
 const GZIP_MIN_SAVED_BYTES = 8 * 1024; // Chỉ giữ bản Gzip nếu tiết kiệm >= 8KB
 const GZIP_MIN_SAVED_RATIO = 0.25; // ...và giảm ít nhất 25% dung lượng
 
@@ -123,7 +124,7 @@ export function isBlockedExecutableFile(fileName: string): boolean {
  * Kiểm tra định dạng tệp có nên thử nén Gzip không (loại bỏ các định dạng đã nén sẵn)
  */
 export function isGzipCandidateFile(fileName: string, sizeBytes: number): boolean {
-  if (sizeBytes < GZIP_MIN_RAW_BYTES) return false;
+  if (sizeBytes < GZIP_MIN_RAW_BYTES || sizeBytes > GZIP_MAX_RAW_BYTES) return false;
   const ext = getAttachmentExtension(fileName).toLowerCase();
   return !ALREADY_COMPRESSED_EXTENSIONS.has(ext);
 }
@@ -474,9 +475,9 @@ export async function uploadTaskAttachmentWithFallback(
     );
   }
 
-  if (file.size > MAX_TASK_FILE_SIZE_BYTES) {
+  if (file.size >= MAX_TASK_FILE_SIZE_BYTES) {
     throw new Error(
-      `Tệp "${file.name}" vượt quá giới hạn ${formatAttachmentSize(MAX_TASK_FILE_SIZE_BYTES)} (tối ưu gói Supabase Free).`
+      `Tệp "${file.name}" (${formatAttachmentSize(file.size)}) phải nhỏ hơn 50 MB (giới hạn tối đa gói Supabase Free).`
     );
   }
 
@@ -611,13 +612,18 @@ export async function uploadTaskAttachmentWithFallback(
       const safeName = sanitizeStorageFileName(file.name);
       const tryUpload = async (blobToSend: Blob, isGz: boolean) => {
         const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${isGz ? ".gz" : ""}`;
+        // Timeout linh hoạt theo dung lượng (45s đến 180s cho tệp nặng gần 50MB)
+        const uploadTimeoutMs = Math.max(
+          45_000,
+          Math.min(180_000, Math.ceil((blobToSend.size || file.size) / (250 * 1024)) * 1000)
+        );
         const uploadRes = (await withTimeout(
           supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, blobToSend, {
             cacheControl: "31536000",
             upsert: false,
             contentType: isGz ? "application/gzip" : originalMime,
           }),
-          30000,
+          uploadTimeoutMs,
           `Tải tệp "${file.name}" lên quá thời gian chờ.`
         )) as { error?: any };
         return { storagePath, error: uploadRes?.error };
@@ -683,12 +689,17 @@ export async function uploadTaskAttachmentWithFallback(
   const lowerErr = lastStorageError.toLowerCase();
   if (lowerErr.includes("bucket") || lowerErr.includes("not found")) {
     throw new Error(
-      `Bucket "${TASK_ATTACHMENTS_BUCKET}" chưa được tạo trên Supabase. Hãy chạy file SQL 20261211_029_task_attachments.sql trong Supabase SQL Editor.`
+      `Bucket "${TASK_ATTACHMENTS_BUCKET}" chưa được tạo trên Supabase. Hãy chạy file SQL 20261221_030_task_attachments_50mb_and_db_auto_cleanup.sql trong Supabase SQL Editor.`
+    );
+  }
+  if (lowerErr.includes("maximum allowed size") || lowerErr.includes("payload too large") || lowerErr.includes("413")) {
+    throw new Error(
+      `Bucket Supabase đang giới hạn dung lượng nhỏ hơn tệp "${file.name}". Hãy chạy file SQL 20261221_030_task_attachments_50mb_and_db_auto_cleanup.sql để mở rộng bucket lên 50 MB.`
     );
   }
   if (lowerErr.includes("row-level security") || lowerErr.includes("policy") || lowerErr.includes("unauthorized")) {
     throw new Error(
-      `Không có quyền tải tệp lên Supabase Storage (${lastStorageError}). Hãy chạy lại SQL 20261211_029_task_attachments.sql và đăng nhập lại.`
+      `Không có quyền tải tệp lên Supabase Storage (${lastStorageError}). Hãy chạy lại SQL 20261221_030_task_attachments_50mb_and_db_auto_cleanup.sql và đăng nhập lại.`
     );
   }
   if (!userId && isConfigured) {
@@ -700,19 +711,17 @@ export async function uploadTaskAttachmentWithFallback(
   throw new Error(
     lastStorageError
       ? `Không thể tải tệp "${file.name}": ${lastStorageError}`
-      : `Chưa kết nối được kho lưu trữ Supabase cho tệp lớn "${file.name}". Vui lòng chạy file SQL 20261211_029_task_attachments.sql trên Supabase.`
+      : `Chưa kết nối được kho lưu trữ Supabase cho tệp lớn "${file.name}". Vui lòng chạy file SQL 20261221_030_task_attachments_50mb_and_db_auto_cleanup.sql trên Supabase.`
   );
 }
 
 /**
- * Xóa danh sách tệp đính kèm khỏi Supabase Storage (thu hồi dung lượng ngay lập tức)
+ * Trích xuất danh sách object path trong bucket 'task-attachments' từ mảng TaskAttachment
  */
-export async function deleteTaskAttachmentsFromStorage(
-  supabase: any,
+export function extractTaskAttachmentStoragePaths(
   attachments?: TaskAttachment[] | null
-): Promise<void> {
-  if (!Array.isArray(attachments) || attachments.length === 0 || !supabase?.storage) return;
-
+): string[] {
+  if (!Array.isArray(attachments) || attachments.length === 0) return [];
   const marker = `/storage/v1/object/public/${TASK_ATTACHMENTS_BUCKET}/`;
   const pathSet = new Set<string>();
 
@@ -736,17 +745,118 @@ export async function deleteTaskAttachmentsFromStorage(
     }
   }
 
-  const paths = Array.from(pathSet);
-  if (paths.length === 0) return;
+  return Array.from(pathSet);
+}
+
+/**
+ * Xóa danh sách tệp đính kèm khỏi Supabase Storage (chia lô 50 tệp để thu hồi dung lượng ngay lập tức)
+ * đồng thời dọn khớp trong bảng hàng đợi storage_cleanup_queue nếu đã tạo
+ */
+export async function deleteTaskAttachmentsFromStorage(
+  supabase: any,
+  attachments?: TaskAttachment[] | null
+): Promise<string[]> {
+  const paths = extractTaskAttachmentStoragePaths(attachments);
+  if (paths.length === 0 || !supabase?.storage) return [];
+
+  const removedPaths: string[] = [];
+  const chunkSize = 50;
+
+  for (let i = 0; i < paths.length; i += chunkSize) {
+    const batch = paths.slice(i, i + chunkSize);
+    try {
+      const { error } = (await withTimeout(
+        supabase.storage.from(TASK_ATTACHMENTS_BUCKET).remove(batch),
+        20000,
+        "Xóa tệp đính kèm trên Storage quá thời gian chờ."
+      )) as { error?: any };
+      if (!error) {
+        removedPaths.push(...batch);
+      } else {
+        console.warn("Lỗi xóa tệp đính kèm trên Storage:", error?.message || error);
+      }
+    } catch (err: any) {
+      console.warn("Không thể xóa tệp đính kèm trên Storage:", err?.message || err);
+    }
+  }
+
+  // Dọn các dòng tương ứng trong storage_cleanup_queue (nếu trigger DB vừa ghi)
+  if (removedPaths.length > 0 && typeof supabase?.from === "function") {
+    try {
+      await (supabase as any)
+        .from("storage_cleanup_queue")
+        .delete()
+        .eq("bucket_id", TASK_ATTACHMENTS_BUCKET)
+        .in("object_path", removedPaths);
+    } catch {
+      // Bỏ qua an toàn nếu chưa chạy migration 030
+    }
+  }
+
+  return removedPaths;
+}
+
+/**
+ * Xả hàng đợi storage_cleanup_queue (do trigger PostgreSQL ghi khi pg_cron hoặc xóa thủ công xóa dòng tasks)
+ * để thu hồi 100% dung lượng ảnh/tệp/folder trên Supabase Storage qua Storage API chuẩn
+ */
+export async function drainStorageCleanupQueue(
+  supabase: any,
+  userId?: string | null
+): Promise<number> {
+  if (!supabase?.storage || typeof supabase?.from !== "function") return 0;
 
   try {
-    await withTimeout(
-      supabase.storage.from(TASK_ATTACHMENTS_BUCKET).remove(paths),
-      15000,
-      "Xóa tệp đính kèm trên Storage quá thời gian chờ."
-    );
-  } catch (err: any) {
-    console.warn("Không thể xóa tệp đính kèm trên Storage:", err?.message || err);
+    let query = (supabase as any)
+      .from("storage_cleanup_queue")
+      .select("id, bucket_id, object_path")
+      .order("created_at", { ascending: true })
+      .limit(100);
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { data: rows, error } = await query;
+    if (error || !Array.isArray(rows) || rows.length === 0) return 0;
+
+    // Nhóm theo bucket_id để gọi .remove() theo lô
+    const byBucket = new Map<string, { ids: string[]; paths: string[] }>();
+    for (const row of rows) {
+      const bucket = String(row.bucket_id || TASK_ATTACHMENTS_BUCKET);
+      const path = String(row.object_path || "").trim();
+      if (!path) continue;
+      const entry = byBucket.get(bucket) || { ids: [], paths: [] };
+      entry.ids.push(row.id);
+      entry.paths.push(path);
+      byBucket.set(bucket, entry);
+    }
+
+    let totalRemoved = 0;
+    for (const [bucket, entry] of Array.from(byBucket.entries())) {
+      try {
+        const { error: removeErr } = (await withTimeout(
+          supabase.storage.from(bucket).remove(entry.paths),
+          25000,
+          "Dọn hàng đợi Storage quá thời gian chờ."
+        )) as { error?: any };
+
+        if (!removeErr) {
+          totalRemoved += entry.paths.length;
+          await (supabase as any)
+            .from("storage_cleanup_queue")
+            .delete()
+            .in("id", entry.ids);
+        }
+      } catch {
+        // Giữ lại trong hàng đợi để lần cron/mở app kế tiếp dọn tiếp
+      }
+    }
+
+    return totalRemoved;
+  } catch {
+    // Bỏ qua an toàn nếu bảng storage_cleanup_queue chưa được migrate
+    return 0;
   }
 }
 
