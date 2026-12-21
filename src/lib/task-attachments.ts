@@ -8,6 +8,7 @@
  * - Tự động dọn tệp mồ côi trên Storage khi gỡ tệp, hủy modal hoặc hết hạn Thùng rác 30 ngày
  */
 
+import * as tus from "tus-js-client";
 import { TaskAttachment, TaskAttachmentKind } from "../types/tasks";
 import { compressDiaryImage, isValidImageFile } from "./image-utils";
 
@@ -15,6 +16,18 @@ export const TASK_ATTACHMENTS_BUCKET = "task-attachments";
 export const MAX_TASK_ATTACHMENTS = 10;
 export const MAX_TASK_FILE_SIZE_BYTES = 50 * 1024 * 1024; // Giới hạn < 50MB / tệp (trần tối đa Supabase Free)
 export const MAX_FALLBACK_FILE_BYTES = 800 * 1024; // 800KB cho fallback Base64 (giữ DB Free 500MB siêu gọn)
+export const TUS_CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // Chuẩn bắt buộc 6MB của Supabase TUS Storage
+export const TUS_THRESHOLD_BYTES = 4 * 1024 * 1024; // Tệp > 4MB tự động dùng TUS Resumable Upload chia mảnh 6MB
+
+export interface AttachmentUploadProgress {
+  uploadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface UploadTaskAttachmentOptions {
+  onProgress?: (progress: AttachmentUploadProgress) => void;
+}
 
 const IMAGE_FAST_PATH_MAX_BYTES = 150 * 1024; // Giữ nguyên gốc nếu ảnh đã nhẹ <= 150KB (0 mất chất lượng)
 const IMAGE_SECOND_PASS_THRESHOLD_BYTES = 650 * 1024; // Chỉ nén thêm tầng 2 khi ảnh sau nén vẫn > 650KB (giữ độ nét cao)
@@ -457,13 +470,145 @@ export function normalizeTaskAttachments(raw: unknown): TaskAttachment[] {
 }
 
 /**
+ * Tạo URL endpoint TUS Resumable Upload trực tiếp của Supabase Storage:
+ * Chuyển https://<ref>.supabase.co -> https://<ref>.storage.supabase.co/storage/v1/upload/resumable
+ * để bỏ qua API gateway, tránh nghẽn proxy & timeout khi tải tệp lớn (> 6MB).
+ */
+export function buildSupabaseResumableEndpoints(supabaseUrl?: string | null): string[] {
+  if (!supabaseUrl) return [];
+  try {
+    const parsed = new URL(supabaseUrl);
+    const origin = parsed.origin.replace(/\/+$/, "");
+    const gatewayEndpoint = `${origin}/storage/v1/upload/resumable`;
+
+    if (
+      parsed.hostname.endsWith(".supabase.co") &&
+      !parsed.hostname.endsWith(".storage.supabase.co")
+    ) {
+      const ref = parsed.hostname.slice(0, -".supabase.co".length);
+      if (ref) {
+        const directStorageEndpoint = `${parsed.protocol}//${ref}.storage.supabase.co/storage/v1/upload/resumable`;
+        return [directStorageEndpoint, gatewayEndpoint];
+      }
+    }
+    return [gatewayEndpoint];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Tải tệp lên Supabase Storage theo chuẩn TUS Resumable Upload (chia mảnh 6MB, tự động nối tiếp khi mạng yếu,
+ * báo tiến độ % theo thời gian thực và chỉ timeout nếu đứng im hoàn toàn > 60 giây).
+ */
+async function uploadViaTusResumable(params: {
+  endpoint: string;
+  accessToken: string;
+  anonKey: string;
+  bucketName: string;
+  objectName: string;
+  blob: Blob;
+  contentType: string;
+  onProgress?: (progress: AttachmentUploadProgress) => void;
+}): Promise<void> {
+  const {
+    endpoint,
+    accessToken,
+    anonKey,
+    bucketName,
+    objectName,
+    blob,
+    contentType,
+    onProgress,
+  } = params;
+
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+    let uploadInstance: tus.Upload | null = null;
+
+    const clearWatchdog = () => {
+      if (inactivityTimer) {
+        clearTimeout(inactivityTimer);
+        inactivityTimer = null;
+      }
+    };
+
+    const resetWatchdog = () => {
+      clearWatchdog();
+      // Chỉ báo lỗi nếu mạng đứng im 0 byte trong suốt 60 giây (KHÔNG cắt ngang khi đang tải đều)
+      inactivityTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          uploadInstance?.abort();
+        } catch {}
+        reject(new Error("Kết nối tải tệp bị gián đoạn quá 60 giây không có dữ liệu truyền."));
+      }, 60_000);
+    };
+
+    uploadInstance = new tus.Upload(blob, {
+      endpoint,
+      retryDelays: [0, 2000, 5000, 10000],
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        apikey: anonKey,
+        "x-upsert": "false",
+      },
+      uploadDataDuringCreation: true,
+      removeFingerprintOnSuccess: true,
+      chunkSize: TUS_CHUNK_SIZE_BYTES,
+      metadata: {
+        bucketName,
+        objectName,
+        contentType,
+        cacheControl: "31536000",
+      },
+      onError: (error) => {
+        if (settled) return;
+        settled = true;
+        clearWatchdog();
+        reject(error);
+      },
+      onProgress: (bytesUploaded, bytesTotal) => {
+        resetWatchdog();
+        const total = bytesTotal || blob.size || 1;
+        const percent = Math.min(99, Math.max(1, Math.round((bytesUploaded / total) * 100)));
+        onProgress?.({
+          uploadedBytes: bytesUploaded,
+          totalBytes: total,
+          percent,
+        });
+      },
+      onSuccess: () => {
+        if (settled) return;
+        settled = true;
+        clearWatchdog();
+        onProgress?.({
+          uploadedBytes: blob.size,
+          totalBytes: blob.size,
+          percent: 100,
+        });
+        resolve();
+      },
+    });
+
+    resetWatchdog();
+    uploadInstance.start();
+  });
+}
+
+/**
  * Tải 1 ảnh hoặc tệp đính kèm lên Supabase Storage (bucket 'task-attachments')
- * với cơ chế nén tối đa dung lượng cho gói Supabase Free + Smart Fallback
+ * - Ảnh: nén sắc nét (1600px, q=0.84)
+ * - Tệp > 4MB (tới < 50MB): dùng TUS Resumable Upload chia mảnh 6MB qua *.storage.supabase.co
+ * - Có báo tiến độ % thời gian thực và Smart Fallback an toàn
  */
 export async function uploadTaskAttachmentWithFallback(
   supabase: any,
   userId: string | null,
-  file: File
+  file: File,
+  options?: UploadTaskAttachmentOptions
 ): Promise<TaskAttachment> {
   if (!file || !file.name) {
     throw new Error("Tệp đính kèm không hợp lệ.");
@@ -598,7 +743,9 @@ export async function uploadTaskAttachmentWithFallback(
     };
   }
 
-  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU (tự động nén Gzip nếu giảm >= 25% trên Storage, lỗi thì tự thử lại tệp gốc)
+  // Nhánh 2: Xử lý TỆP TIN TÀI LIỆU
+  // - Tệp <= 4MB: tự động nén Gzip nếu giảm >= 25% + upload nhanh
+  // - Tệp > 4MB (tới < 50MB): dùng TUS Resumable Upload chia mảnh 6MB qua direct storage host (*.storage.supabase.co)
   const originalMime = file.type || "application/octet-stream";
   let lastStorageError = "";
 
@@ -610,60 +757,151 @@ export async function uploadTaskAttachmentWithFallback(
       );
       const rand = Math.random().toString(36).slice(2, 8);
       const safeName = sanitizeStorageFileName(file.name);
-      const tryUpload = async (blobToSend: Blob, isGz: boolean) => {
-        const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${isGz ? ".gz" : ""}`;
-        // Timeout linh hoạt theo dung lượng (45s đến 180s cho tệp nặng gần 50MB)
-        const uploadTimeoutMs = Math.max(
-          45_000,
-          Math.min(180_000, Math.ceil((blobToSend.size || file.size) / (250 * 1024)) * 1000)
-        );
-        const uploadRes = (await withTimeout(
-          supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, blobToSend, {
-            cacheControl: "31536000",
-            upsert: false,
-            contentType: isGz ? "application/gzip" : originalMime,
-          }),
-          uploadTimeoutMs,
-          `Tải tệp "${file.name}" lên quá thời gian chờ.`
-        )) as { error?: any };
-        return { storagePath, error: uploadRes?.error };
-      };
+      const finalBlob = payloadBlob;
+      const finalMime = compressed ? "application/gzip" : originalMime;
+      const finalSize = finalBlob.size || file.size;
+      const useTus = finalSize > TUS_THRESHOLD_BYTES;
 
-      let attempt = await tryUpload(payloadBlob, compressed);
-      let usedCompressed = compressed;
-      let usedSize = payloadBlob.size || file.size;
+      // Nhánh 2A: TUS Resumable Upload 6MB chunks cho tệp lớn (> 4MB -> < 50MB)
+      if (useTus) {
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+        const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+        const endpoints = buildSupabaseResumableEndpoints(supabaseUrl);
+        let accessToken = "";
+        try {
+          const sessionRes = await supabase.auth.getSession();
+          accessToken = sessionRes?.data?.session?.access_token || "";
+        } catch {
+          accessToken = "";
+        }
 
-      // Nếu bản Gzip bị Storage từ chối (VD: bucket hạn chế MIME application/gzip), tự động thử đẩy tệp gốc
-      if (attempt.error && compressed) {
-        attempt = await tryUpload(file, false);
-        usedCompressed = false;
-        usedSize = file.size;
+        if (endpoints.length > 0 && accessToken && anonKey) {
+          const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${compressed ? ".gz" : ""}`;
+          let tusSuccess = false;
+
+          for (const endpoint of endpoints) {
+            try {
+              options?.onProgress?.({
+                uploadedBytes: 0,
+                totalBytes: finalSize,
+                percent: 1,
+              });
+              await uploadViaTusResumable({
+                endpoint,
+                accessToken,
+                anonKey,
+                bucketName: TASK_ATTACHMENTS_BUCKET,
+                objectName: storagePath,
+                blob: finalBlob,
+                contentType: finalMime,
+                onProgress: options?.onProgress,
+              });
+              tusSuccess = true;
+              break;
+            } catch (tusErr: any) {
+              lastStorageError = String(tusErr?.message || tusErr || "");
+              const lowerTus = lastStorageError.toLowerCase();
+              // Nếu lỗi quyền / dung lượng / bucket không tồn tại -> dừng luôn không cần đổi host
+              if (
+                lowerTus.includes("413") ||
+                lowerTus.includes("maximum allowed size") ||
+                lowerTus.includes("bucket") ||
+                lowerTus.includes("row-level security") ||
+                lowerTus.includes("unauthorized") ||
+                lowerTus.includes("403")
+              ) {
+                break;
+              }
+              console.warn(
+                `TUS endpoint ${endpoint} gặp lỗi, thử endpoint dự phòng nếu có:`,
+                lastStorageError
+              );
+            }
+          }
+
+          if (tusSuccess) {
+            const { data } = supabase.storage
+              .from(TASK_ATTACHMENTS_BUCKET)
+              .getPublicUrl(storagePath);
+            if (data?.publicUrl) {
+              return {
+                id: generateAttachmentId(),
+                name: file.name,
+                url: data.publicUrl,
+                type: originalMime,
+                size: finalSize,
+                original_size: file.size,
+                compressed: compressed ? true : undefined,
+                kind: "file",
+                storage_path: storagePath,
+                uploaded_at: nowIso,
+              };
+            }
+          }
+        }
       }
 
-      if (!attempt.error) {
-        const { data } = supabase.storage
-          .from(TASK_ATTACHMENTS_BUCKET)
-          .getPublicUrl(attempt.storagePath);
-        if (data?.publicUrl) {
-          return {
-            id: generateAttachmentId(),
-            name: file.name,
-            url: data.publicUrl,
-            type: originalMime,
-            size: usedSize,
-            original_size: file.size,
-            compressed: usedCompressed ? true : undefined,
-            kind: "file",
-            storage_path: attempt.storagePath,
-            uploaded_at: nowIso,
-          };
+      // Nhánh 2B: Upload chuẩn cho tệp <= 4MB (hoặc fallback khi không lấy được TUS token)
+      if (!useTus || !lastStorageError) {
+        const tryUpload = async (blobToSend: Blob, isGz: boolean) => {
+          const storagePath = `${userId}/file-${Date.now()}-${rand}-${safeName}${isGz ? ".gz" : ""}`;
+          const uploadTimeoutMs = Math.max(
+            60_000,
+            Math.min(240_000, Math.ceil((blobToSend.size || file.size) / (150 * 1024)) * 1000)
+          );
+          const uploadRes = (await withTimeout(
+            supabase.storage.from(TASK_ATTACHMENTS_BUCKET).upload(storagePath, blobToSend, {
+              cacheControl: "31536000",
+              upsert: false,
+              contentType: isGz ? "application/gzip" : originalMime,
+            }),
+            uploadTimeoutMs,
+            `Tải tệp "${file.name}" lên quá thời gian chờ.`
+          )) as { error?: any };
+          return { storagePath, error: uploadRes?.error };
+        };
+
+        let attempt = await tryUpload(finalBlob, compressed);
+        let usedCompressed = compressed;
+        let usedSize = finalSize;
+
+        // Nếu bản Gzip bị Storage từ chối (VD: bucket hạn chế MIME application/gzip), tự động thử đẩy tệp gốc
+        if (attempt.error && compressed) {
+          attempt = await tryUpload(file, false);
+          usedCompressed = false;
+          usedSize = file.size;
         }
-      } else {
-        lastStorageError = String(attempt.error?.message || attempt.error || "");
-        console.warn(
-          "Lỗi upload Supabase Storage task-attachments (file):",
-          lastStorageError
-        );
+
+        if (!attempt.error) {
+          options?.onProgress?.({
+            uploadedBytes: usedSize,
+            totalBytes: usedSize,
+            percent: 100,
+          });
+          const { data } = supabase.storage
+            .from(TASK_ATTACHMENTS_BUCKET)
+            .getPublicUrl(attempt.storagePath);
+          if (data?.publicUrl) {
+            return {
+              id: generateAttachmentId(),
+              name: file.name,
+              url: data.publicUrl,
+              type: originalMime,
+              size: usedSize,
+              original_size: file.size,
+              compressed: usedCompressed ? true : undefined,
+              kind: "file",
+              storage_path: attempt.storagePath,
+              uploaded_at: nowIso,
+            };
+          }
+        } else {
+          lastStorageError = String(attempt.error?.message || attempt.error || "");
+          console.warn(
+            "Lỗi upload Supabase Storage task-attachments (file):",
+            lastStorageError
+          );
+        }
       }
     } catch (err: any) {
       lastStorageError = String(err?.message || err || "");

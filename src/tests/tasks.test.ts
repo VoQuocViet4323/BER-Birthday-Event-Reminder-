@@ -20,6 +20,7 @@ import {
   generateTaskReminderEmailHtml,
 } from "../lib/email/template-builder";
 import {
+  buildSupabaseResumableEndpoints,
   compressFileWithGzipIfBeneficial,
   deleteTaskAttachmentsFromStorage,
   detectAttachmentKind,
@@ -36,6 +37,7 @@ import {
   MAX_TASK_FILE_SIZE_BYTES,
   normalizeTaskAttachments,
   sanitizeStorageFileName,
+  TUS_CHUNK_SIZE_BYTES,
   uploadTaskAttachmentWithFallback,
 } from "../lib/task-attachments";
 import { TaskItem } from "../types/tasks";
@@ -732,6 +734,17 @@ describe("Tasks Module Utilities & Rich Text Sanitizer", () => {
         ["u1/expired-1.zip", "u1/expired-2.png"],
       ]);
       expect(clearedQueueIds).toEqual([["q1", "q2"]]);
+    });
+
+    it("buildSupabaseResumableEndpoints ưu tiên direct storage host (*.storage.supabase.co) và mảnh chuẩn 6MB", () => {
+      expect(TUS_CHUNK_SIZE_BYTES).toBe(6 * 1024 * 1024);
+      expect(buildSupabaseResumableEndpoints("https://xyzproj.supabase.co")).toEqual([
+        "https://xyzproj.storage.supabase.co/storage/v1/upload/resumable",
+        "https://xyzproj.supabase.co/storage/v1/upload/resumable",
+      ]);
+      expect(buildSupabaseResumableEndpoints("https://custom.domain.vn")).toEqual([
+        "https://custom.domain.vn/storage/v1/upload/resumable",
+      ]);
     });
   });
 });

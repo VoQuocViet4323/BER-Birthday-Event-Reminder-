@@ -63,9 +63,14 @@ export const TaskAttachmentPicker = forwardRef<
   const fileInputId = useId();
 
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(
-    null
-  );
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+    currentFileName?: string;
+    percent?: number;
+    uploadedBytes?: number;
+    totalBytes?: number;
+  } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -127,8 +132,27 @@ export const TaskAttachmentPicker = forwardRef<
       let completed = 0;
 
       for (const file of filesToUpload) {
+        setUploadProgress({
+          done: completed,
+          total: filesToUpload.length,
+          currentFileName: file.name,
+          percent: 0,
+          uploadedBytes: 0,
+          totalBytes: file.size,
+        });
         try {
-          const item = await uploadTaskAttachmentWithFallback(supabase, userId, file);
+          const item = await uploadTaskAttachmentWithFallback(supabase, userId, file, {
+            onProgress: (p) => {
+              setUploadProgress({
+                done: completed,
+                total: filesToUpload.length,
+                currentFileName: file.name,
+                percent: p.percent,
+                uploadedBytes: p.uploadedBytes,
+                totalBytes: p.totalBytes,
+              });
+            },
+          });
           uploaded.push(item);
         } catch (err: any) {
           const msg = err?.message || `Không thể tải lên "${file.name}"`;
@@ -139,7 +163,12 @@ export const TaskAttachmentPicker = forwardRef<
           });
         } finally {
           completed += 1;
-          setUploadProgress({ done: completed, total: filesToUpload.length });
+          setUploadProgress({
+            done: completed,
+            total: filesToUpload.length,
+            currentFileName: file.name,
+            percent: 100,
+          });
         }
       }
 
@@ -304,13 +333,47 @@ export const TaskAttachmentPicker = forwardRef<
           aria-label="Chọn tệp tin đính kèm"
         />
 
-        {/* Thanh trạng thái đang tải lên */}
+        {/* Thanh trạng thái đang tải lên kèm % tiến độ thời gian thực */}
         {isUploading && uploadProgress && (
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-primary/10 border border-primary/25 text-xs text-primary font-semibold">
-            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            <span>
-              Đang xử lý & tải lên ({uploadProgress.done}/{uploadProgress.total})...
-            </span>
+          <div className="px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/25 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-primary font-semibold">
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span className="truncate">
+                  {uploadProgress.currentFileName
+                    ? `Đang tải "${uploadProgress.currentFileName}"`
+                    : `Đang xử lý & tải lên (${uploadProgress.done}/${uploadProgress.total})`}
+                </span>
+              </div>
+              <span className="shrink-0 tabular-nums font-bold">
+                {typeof uploadProgress.percent === "number" && uploadProgress.percent > 0
+                  ? `${uploadProgress.percent}%`
+                  : `${uploadProgress.done}/${uploadProgress.total}`}
+              </span>
+            </div>
+
+            {typeof uploadProgress.percent === "number" && uploadProgress.totalBytes ? (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full rounded-full bg-primary/15 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-200"
+                    style={{ width: `${Math.max(4, Math.min(100, uploadProgress.percent))}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10.5px] text-primary/80 tabular-nums">
+                  <span>
+                    {formatAttachmentSize(uploadProgress.uploadedBytes || 0)} /{" "}
+                    {formatAttachmentSize(uploadProgress.totalBytes)}
+                  </span>
+                  {uploadProgress.total > 1 && (
+                    <span>
+                      Tệp {Math.min(uploadProgress.done + 1, uploadProgress.total)}/
+                      {uploadProgress.total}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
 
