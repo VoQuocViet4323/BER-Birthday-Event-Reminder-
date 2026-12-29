@@ -181,18 +181,34 @@ export function buildYearlySavingsSummaries(
   return ascSummaries.reverse();
 }
 
+export type SavingsLockMode = "pin" | "password";
+
 /**
- * Tạo chuỗi salt ngẫu nhiên cho mật khẩu khóa module Tiền tiết kiệm
+ * Xác định chế độ khóa hiện tại từ salt (không cần thêm cột SQL mới):
+ * - "pwd:..." -> Mật khẩu chữ & số đầy đủ
+ * - "pin:..." hoặc salt cũ -> Chế độ mã PIN số (có nút chuyển bàn phím chữ dự phòng nếu cần)
  */
-export function generatePasswordSalt(): string {
+export function getSavingsLockMode(salt?: string | null): SavingsLockMode {
+  if (typeof salt === "string" && salt.startsWith("pwd:")) {
+    return "password";
+  }
+  return "pin";
+}
+
+/**
+ * Tạo chuỗi salt ngẫu nhiên có gắn tiền tố chế độ khóa ("pin:" hoặc "pwd:")
+ */
+export function generatePasswordSalt(mode: SavingsLockMode = "pin"): string {
+  const prefix = mode === "password" ? "pwd:" : "pin:";
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     const bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
-    return Array.from(bytes)
+    const hex = Array.from(bytes)
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
+    return `${prefix}${hex}`;
   }
-  return `salt-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  return `${prefix}${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 /**

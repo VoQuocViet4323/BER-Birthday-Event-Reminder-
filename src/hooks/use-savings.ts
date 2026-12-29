@@ -12,6 +12,7 @@ import {
 import {
   generatePasswordSalt,
   hashSavingsPassword,
+  SavingsLockMode,
   verifySavingsPassword,
 } from "@/lib/savings-utils";
 import { useToast } from "@/components/ui/toast";
@@ -522,22 +523,39 @@ export function useSavings() {
   });
 
   // Các hàm tiện ích mật khẩu rõ ràng (wrap arrow function chuẩn AI_DEBUG Case 04)
-  const enablePasswordLock = async (newPassword: string) => {
+  const enablePasswordLock = async (
+    newPassword: string,
+    mode: SavingsLockMode = "pin"
+  ) => {
     const clean = newPassword.trim();
-    if (clean.length < 4) {
+    if (mode === "pin") {
+      if (!/^\d{4,12}$/.test(clean)) {
+        throw new Error("Mã PIN phải gồm từ 4 đến 12 chữ số (0–9).");
+      }
+    } else if (clean.length < 4) {
       throw new Error("Mật khẩu phải có ít nhất 4 ký tự.");
     }
-    const salt = generatePasswordSalt();
+    const salt = generatePasswordSalt(mode);
     const hash = await hashSavingsPassword(clean, salt);
     await saveSettingsMutation.mutateAsync({
       lock_enabled: true,
       password_salt: salt,
       password_hash: hash,
     });
-    toast({ title: "Đã bật khóa mật khẩu cho Tiền tiết kiệm", variant: "success" });
+    toast({
+      title:
+        mode === "pin"
+          ? "Đã bật khóa mã PIN cho Tiền tiết kiệm"
+          : "Đã bật khóa mật khẩu cho Tiền tiết kiệm",
+      variant: "success",
+    });
   };
 
-  const changePasswordLock = async (currentPassword: string, newPassword: string) => {
+  const changePasswordLock = async (
+    currentPassword: string,
+    newPassword: string,
+    mode: SavingsLockMode = "pin"
+  ) => {
     const ok = await verifySavingsPassword(
       currentPassword.trim(),
       settings.password_salt,
@@ -547,17 +565,27 @@ export function useSavings() {
       throw new Error("Mật khẩu hiện tại không chính xác.");
     }
     const clean = newPassword.trim();
-    if (clean.length < 4) {
+    if (mode === "pin") {
+      if (!/^\d{4,12}$/.test(clean)) {
+        throw new Error("Mã PIN mới phải gồm từ 4 đến 12 chữ số (0–9).");
+      }
+    } else if (clean.length < 4) {
       throw new Error("Mật khẩu mới phải có ít nhất 4 ký tự.");
     }
-    const salt = generatePasswordSalt();
+    const salt = generatePasswordSalt(mode);
     const hash = await hashSavingsPassword(clean, salt);
     await saveSettingsMutation.mutateAsync({
       lock_enabled: true,
       password_salt: salt,
       password_hash: hash,
     });
-    toast({ title: "Đã đổi mật khẩu khóa Tiền tiết kiệm", variant: "success" });
+    toast({
+      title:
+        mode === "pin"
+          ? "Đã đổi mã PIN khóa Tiền tiết kiệm"
+          : "Đã đổi mật khẩu khóa Tiền tiết kiệm",
+      variant: "success",
+    });
   };
 
   const disablePasswordLock = async (currentPassword: string) => {

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   Eye,
   EyeOff,
+  Hash,
+  Keyboard,
   Lock,
   ShieldCheck,
   Target,
@@ -16,8 +18,10 @@ import {
 import { SavingsSettings } from "@/types/savings";
 import {
   formatMoneyInput,
+  getSavingsLockMode,
   parseMoneyInput,
   readMoneyInVietnamese,
+  SavingsLockMode,
 } from "@/lib/savings-utils";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
 import { cn } from "@/lib/utils";
@@ -27,8 +31,12 @@ interface SavingsSecurityModalProps {
   settings: SavingsSettings;
   isSaving?: boolean;
   onClose: () => void;
-  onEnableLock: (newPassword: string) => Promise<void>;
-  onChangeLock: (currentPassword: string, newPassword: string) => Promise<void>;
+  onEnableLock: (newPassword: string, mode: SavingsLockMode) => Promise<void>;
+  onChangeLock: (
+    currentPassword: string,
+    newPassword: string,
+    mode: SavingsLockMode
+  ) => Promise<void>;
   onDisableLock: (currentPassword: string) => Promise<void>;
   onUpdateYearlyGoal: (goalAmount: number) => Promise<void>;
 }
@@ -46,6 +54,7 @@ export function SavingsSecurityModal({
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<"password" | "goal">("password");
   const [passwordAction, setPasswordAction] = useState<"change" | "disable">("change");
+  const [selectedLockMode, setSelectedLockMode] = useState<SavingsLockMode>("pin");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -55,6 +64,19 @@ export function SavingsSecurityModal({
   const [goalRaw, setGoalRaw] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const currentLockMode = getSavingsLockMode(settings.password_salt);
+
+  // Kiểm tra trình duyệt hỗ trợ -webkit-text-security (Safari iOS / Chrome / Edge)
+  // giúp dùng type="tel" + inputMode="numeric" để iPhone CHỈ bật bàn phím số 0-9 mà vẫn ẩn thành chấm tròn!
+  const supportsWebkitTextSecurity = useMemo(() => {
+    if (!mounted || typeof window === "undefined" || typeof CSS === "undefined") return false;
+    try {
+      return CSS.supports("-webkit-text-security", "disc");
+    } catch {
+      return false;
+    }
+  }, [mounted]);
 
   useEffect(() => {
     setMounted(true);
@@ -67,8 +89,9 @@ export function SavingsSecurityModal({
     setConfirmPassword("");
     setErrorMsg(null);
     setPasswordAction("change");
+    setSelectedLockMode(settings.lock_enabled ? currentLockMode : "pin");
     setGoalRaw(settings.yearly_goal > 0 ? formatMoneyInput(settings.yearly_goal) : "");
-  }, [open, settings.yearly_goal]);
+  }, [open, settings.yearly_goal, settings.lock_enabled, currentLockMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +113,38 @@ export function SavingsSecurityModal({
   const parsedGoal = parseMoneyInput(goalRaw);
   const goalText = readMoneyInVietnamese(parsedGoal);
 
+  const getPinOrPasswordInputProps = (isNumericOnly: boolean) => {
+    if (!isNumericOnly) {
+      return {
+        type: showPwd ? "text" : "password",
+        inputMode: "text" as const,
+        pattern: undefined,
+        style: undefined,
+      };
+    }
+    // Trên iOS Safari / Chrome Android: type="tel" + inputMode="numeric" + pattern="[0-9]*" ép mở bàn phím số 0-9
+    // kết hợp WebkitTextSecurity: "disc" để che số PIN thành chấm tròn an toàn
+    if (supportsWebkitTextSecurity) {
+      return {
+        type: "tel",
+        inputMode: "numeric" as const,
+        pattern: "[0-9]*",
+        style: !showPwd
+          ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties)
+          : undefined,
+      };
+    }
+    return {
+      type: showPwd ? "text" : "password",
+      inputMode: "numeric" as const,
+      pattern: "[0-9]*",
+      style: undefined,
+    };
+  };
+
+  const currentInputProps = getPinOrPasswordInputProps(currentLockMode === "pin");
+  const newInputProps = getPinOrPasswordInputProps(selectedLockMode === "pin");
+
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -98,27 +153,35 @@ export function SavingsSecurityModal({
     try {
       setSubmitting(true);
       if (!settings.lock_enabled) {
-        if (newPassword.trim().length < 4) {
+        if (selectedLockMode === "pin") {
+          if (!/^\d{4,12}$/.test(newPassword.trim())) {
+            throw new Error("Mã PIN phải gồm từ 4 đến 12 chữ số (0–9).");
+          }
+        } else if (newPassword.trim().length < 4) {
           throw new Error("Mật khẩu phải có ít nhất 4 ký tự.");
         }
         if (newPassword.trim() !== confirmPassword.trim()) {
           throw new Error("Xác nhận mật khẩu chưa trùng khớp.");
         }
-        await onEnableLock(newPassword.trim());
+        await onEnableLock(newPassword.trim(), selectedLockMode);
       } else if (passwordAction === "change") {
         if (!currentPassword.trim()) {
-          throw new Error("Vui lòng nhập mật khẩu hiện tại.");
+          throw new Error("Vui lòng nhập mật khẩu/mã PIN hiện tại.");
         }
-        if (newPassword.trim().length < 4) {
+        if (selectedLockMode === "pin") {
+          if (!/^\d{4,12}$/.test(newPassword.trim())) {
+            throw new Error("Mã PIN mới phải gồm từ 4 đến 12 chữ số (0–9).");
+          }
+        } else if (newPassword.trim().length < 4) {
           throw new Error("Mật khẩu mới phải có ít nhất 4 ký tự.");
         }
         if (newPassword.trim() !== confirmPassword.trim()) {
           throw new Error("Xác nhận mật khẩu mới chưa trùng khớp.");
         }
-        await onChangeLock(currentPassword.trim(), newPassword.trim());
+        await onChangeLock(currentPassword.trim(), newPassword.trim(), selectedLockMode);
       } else {
         if (!currentPassword.trim()) {
-          throw new Error("Vui lòng nhập mật khẩu hiện tại để tắt khóa.");
+          throw new Error("Vui lòng nhập mật khẩu/mã PIN hiện tại để tắt khóa.");
         }
         await onDisableLock(currentPassword.trim());
       }
@@ -171,10 +234,10 @@ export function SavingsSecurityModal({
             exit={{ opacity: 0, y: 20, scale: 0.96 }}
             transition={{ type: "spring", damping: 28, stiffness: 360 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-card rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden"
+            className="w-full max-w-md bg-card rounded-t-3xl sm:rounded-3xl border border-border shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border/70 bg-secondary/20">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border/70 bg-secondary/20 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-5 h-5" />
@@ -185,7 +248,9 @@ export function SavingsSecurityModal({
                   </h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     {settings.lock_enabled
-                      ? "Đang bật khóa mật khẩu riêng khi vào module"
+                      ? currentLockMode === "pin"
+                        ? "Đang bật khóa bằng Mã PIN số (bàn phím số Mobile)"
+                        : "Đang bật khóa bằng Mật khẩu chữ & số"
                       : "Chưa bật khóa mật khẩu riêng"}
                   </p>
                 </div>
@@ -202,7 +267,7 @@ export function SavingsSecurityModal({
             </div>
 
             {/* Tabs chuyển Bảo mật mật khẩu / Mục tiêu năm */}
-            <div className="px-5 pt-4">
+            <div className="px-5 pt-4 shrink-0">
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-secondary/60 border border-border/60">
                 <button
                   type="button"
@@ -240,7 +305,7 @@ export function SavingsSecurityModal({
             </div>
 
             {/* Body */}
-            <div className="p-5">
+            <div className="p-5 overflow-y-auto">
               {activeTab === "password" ? (
                 <form onSubmit={handlePasswordSubmit} className="space-y-4">
                   {settings.lock_enabled && (
@@ -280,18 +345,82 @@ export function SavingsSecurityModal({
                     </div>
                   )}
 
+                  {/* Chọn kiểu khóa: Mã PIN số (bàn phím số iPhone) vs Mật khẩu chữ & số */}
+                  {(!settings.lock_enabled || passwordAction === "change") && (
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Kiểu bảo mật
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedLockMode("pin");
+                            setNewPassword((v) => v.replace(/\D/g, ""));
+                            setConfirmPassword((v) => v.replace(/\D/g, ""));
+                            setErrorMsg(null);
+                          }}
+                          className={cn(
+                            "py-2.5 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                            selectedLockMode === "pin"
+                              ? "bg-emerald-500/12 border-emerald-500/45 text-emerald-500"
+                              : "bg-secondary/30 border-border/70 text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Hash className="w-3.5 h-3.5 shrink-0" />
+                          <span>Mã PIN (chỉ số)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedLockMode("password");
+                            setErrorMsg(null);
+                          }}
+                          className={cn(
+                            "py-2.5 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                            selectedLockMode === "password"
+                              ? "bg-primary/12 border-primary/45 text-primary"
+                              : "bg-secondary/30 border-border/70 text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Keyboard className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chữ & số</span>
+                        </button>
+                      </div>
+                      {selectedLockMode === "pin" && (
+                        <p className="text-[11px] text-emerald-500/90 pl-0.5">
+                          Trên Mobile sẽ hiển thị bàn phím số tròn kiểu iPhone (không hiện bàn phím chữ).
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {settings.lock_enabled && (
                     <div className="space-y-1.5">
                       <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Mật khẩu hiện tại <span className="text-rose-500">*</span>
+                        {currentLockMode === "pin" ? "Mã PIN hiện tại" : "Mật khẩu hiện tại"}{" "}
+                        <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
                         <input
-                          type={showPwd ? "text" : "password"}
+                          {...currentInputProps}
+                          maxLength={currentLockMode === "pin" ? 12 : 64}
                           value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="Nhập mật khẩu đang dùng..."
-                          className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-primary focus:outline-none text-sm"
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setCurrentPassword(
+                              currentLockMode === "pin" ? raw.replace(/\D/g, "") : raw
+                            );
+                          }}
+                          placeholder={
+                            currentLockMode === "pin"
+                              ? "Nhập mã PIN đang dùng..."
+                              : "Nhập mật khẩu đang dùng..."
+                          }
+                          className={cn(
+                            "w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-primary focus:outline-none text-sm",
+                            currentLockMode === "pin" && "font-bold tracking-[0.2em] tabular-nums"
+                          )}
                         />
                         <button
                           type="button"
@@ -308,16 +437,35 @@ export function SavingsSecurityModal({
                     <>
                       <div className="space-y-1.5">
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                          {settings.lock_enabled ? "Mật khẩu mới" : "Đặt mật khẩu khóa"}{" "}
+                          {selectedLockMode === "pin"
+                            ? settings.lock_enabled
+                              ? "Mã PIN mới (4–12 chữ số)"
+                              : "Đặt mã PIN (4–12 chữ số)"
+                            : settings.lock_enabled
+                              ? "Mật khẩu mới"
+                              : "Đặt mật khẩu khóa"}{" "}
                           <span className="text-rose-500">*</span>
                         </label>
                         <div className="relative">
                           <input
-                            type={showPwd ? "text" : "password"}
+                            {...newInputProps}
+                            maxLength={selectedLockMode === "pin" ? 12 : 64}
                             value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            placeholder="Ít nhất 4 ký tự (PIN hoặc chữ)..."
-                            className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-sm"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setNewPassword(
+                                selectedLockMode === "pin" ? raw.replace(/\D/g, "") : raw
+                              );
+                            }}
+                            placeholder={
+                              selectedLockMode === "pin"
+                                ? "VD: 2468 hoặc 123456..."
+                                : "Ít nhất 4 ký tự..."
+                            }
+                            className={cn(
+                              "w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-sm",
+                              selectedLockMode === "pin" && "font-bold tracking-[0.2em] tabular-nums"
+                            )}
                           />
                           {!settings.lock_enabled && (
                             <button
@@ -337,14 +485,24 @@ export function SavingsSecurityModal({
 
                       <div className="space-y-1.5">
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                          Nhập lại mật khẩu <span className="text-rose-500">*</span>
+                          {selectedLockMode === "pin" ? "Nhập lại mã PIN" : "Nhập lại mật khẩu"}{" "}
+                          <span className="text-rose-500">*</span>
                         </label>
                         <input
-                          type={showPwd ? "text" : "password"}
+                          {...newInputProps}
+                          maxLength={selectedLockMode === "pin" ? 12 : 64}
                           value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setConfirmPassword(
+                              selectedLockMode === "pin" ? raw.replace(/\D/g, "") : raw
+                            );
+                          }}
                           placeholder="Nhập lại để xác nhận..."
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-sm"
+                          className={cn(
+                            "w-full px-3.5 py-2.5 rounded-xl bg-secondary/40 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-sm",
+                            selectedLockMode === "pin" && "font-bold tracking-[0.2em] tabular-nums"
+                          )}
                         />
                       </div>
                     </>
@@ -377,9 +535,13 @@ export function SavingsSecurityModal({
                       disabled={busy}
                       idleText={
                         !settings.lock_enabled
-                          ? "Bật khóa mật khẩu"
+                          ? selectedLockMode === "pin"
+                            ? "Bật khóa mã PIN"
+                            : "Bật khóa mật khẩu"
                           : passwordAction === "change"
-                            ? "Lưu mật khẩu mới"
+                            ? selectedLockMode === "pin"
+                              ? "Lưu mã PIN mới"
+                              : "Lưu mật khẩu mới"
                             : "Tắt khóa bảo vệ"
                       }
                       loadingText="Đang lưu..."

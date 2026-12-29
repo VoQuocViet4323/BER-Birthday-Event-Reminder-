@@ -7,6 +7,7 @@ import {
   buildMonthlySavingsTable,
   buildYearlySavingsSummaries,
   generatePasswordSalt,
+  getSavingsLockMode,
   hashSavingsPassword,
   verifySavingsPassword,
   buildSavingsExcelSheetsData,
@@ -83,14 +84,19 @@ describe("Savings Module (Tiền tiết kiệm) Utilities", () => {
     expect(summaries[1].growthPercent).toBeNull();
   });
 
-  it("hashSavingsPassword & verifySavingsPassword băm SHA-256 kèm salt bảo mật chính xác", async () => {
-    const salt = generatePasswordSalt();
-    expect(salt.length).toBeGreaterThanOrEqual(16);
+  it("hashSavingsPassword, verifySavingsPassword & getSavingsLockMode phân biệt chuẩn Mã PIN số vs Mật khẩu chữ", async () => {
+    const pinSalt = generatePasswordSalt("pin");
+    const pwdSalt = generatePasswordSalt("password");
+    expect(pinSalt.startsWith("pin:")).toBe(true);
+    expect(pwdSalt.startsWith("pwd:")).toBe(true);
+    expect(getSavingsLockMode(pinSalt)).toBe("pin");
+    expect(getSavingsLockMode(pwdSalt)).toBe("password");
+    expect(getSavingsLockMode("legacy-salt-hex")).toBe("pin");
 
-    const hash = await hashSavingsPassword("246810", salt);
+    const hash = await hashSavingsPassword("246810", pinSalt);
     expect(hash).not.toContain("246810");
-    expect(await verifySavingsPassword("246810", salt, hash)).toBe(true);
-    expect(await verifySavingsPassword("000000", salt, hash)).toBe(false);
+    expect(await verifySavingsPassword("246810", pinSalt, hash)).toBe(true);
+    expect(await verifySavingsPassword("000000", pinSalt, hash)).toBe(false);
     expect(await verifySavingsPassword("246810", "wrong-salt", hash)).toBe(false);
   });
 

@@ -32,6 +32,7 @@ import {
   buildYearlySavingsSummaries,
   formatMoneyInput,
   formatVnd,
+  getSavingsLockMode,
   parseMoneyInput,
   readMoneyInVietnamese,
 } from "@/lib/savings-utils";
@@ -266,6 +267,7 @@ export function SavingsWorkspace() {
     return (
       <SavingsLockScreen
         userEmail={currentUserEmail}
+        lockMode={getSavingsLockMode(settings.password_salt)}
         onVerify={verifyPassword}
         onUnlocked={handleMarkUnlocked}
         onResetLock={resetPasswordLockByAccount}
@@ -1160,8 +1162,8 @@ export function SavingsWorkspace() {
         settings={settings}
         isSaving={isSavingSettings}
         onClose={() => setIsSecurityModalOpen(false)}
-        onEnableLock={async (pwd) => {
-          await enablePasswordLock(pwd);
+        onEnableLock={async (pwd, mode) => {
+          await enablePasswordLock(pwd, mode);
           // Đánh dấu đã mở khóa cho phiên vừa cài để không bị đẩy ra ngay lập tức
           handleMarkUnlocked();
         }}

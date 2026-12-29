@@ -2,24 +2,50 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { AlertCircle, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  Delete,
+  Eye,
+  EyeOff,
+  Keyboard,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
+import { SavingsLockMode } from "@/lib/savings-utils";
 import { LiquidGlassButton } from "@/components/ui/liquid-glass-button";
+import { cn } from "@/lib/utils";
 
 interface SavingsLockScreenProps {
   userEmail: string | null;
+  lockMode?: SavingsLockMode;
   onVerify: (password: string) => Promise<boolean>;
   onUnlocked: () => void;
   onResetLock: () => Promise<void>;
 }
 
+const IPHONE_KEYPAD_KEYS: { digit: string; letters: string }[] = [
+  { digit: "1", letters: "" },
+  { digit: "2", letters: "ABC" },
+  { digit: "3", letters: "DEF" },
+  { digit: "4", letters: "GHI" },
+  { digit: "5", letters: "JKL" },
+  { digit: "6", letters: "MNO" },
+  { digit: "7", letters: "PQRS" },
+  { digit: "8", letters: "TUV" },
+  { digit: "9", letters: "WXYZ" },
+];
+
 export function SavingsLockScreen({
   userEmail,
+  lockMode = "pin",
   onVerify,
   onUnlocked,
   onResetLock,
 }: SavingsLockScreenProps) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [forceTextMode, setForceTextMode] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
@@ -30,14 +56,39 @@ export function SavingsLockScreen({
   const [isResetting, setIsResetting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const isPinUi = lockMode === "pin" && !forceTextMode;
 
   useEffect(() => {
-    const t = setTimeout(() => inputRef.current?.focus(), 80);
-    return () => clearTimeout(t);
-  }, [showForgotMode]);
+    // Trên PC tự focus ô nhập; trên Mobile ở chế độ PIN dùng bàn phím số tròn iPhone nên không bật bàn phím hệ thống
+    const isDesktop =
+      typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches;
+    if (showForgotMode || !isPinUi || isDesktop) {
+      const t = setTimeout(() => inputRef.current?.focus(), 80);
+      return () => clearTimeout(t);
+    }
+  }, [showForgotMode, isPinUi]);
 
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDigitPress = (digit: string) => {
+    if (isVerifying) return;
+    if (password.length >= 12) return;
+    setErrorMsg(null);
+    setPassword((prev) => prev + digit);
+  };
+
+  const handleBackspace = () => {
+    if (isVerifying || password.length === 0) return;
+    setErrorMsg(null);
+    setPassword((prev) => prev.slice(0, -1));
+  };
+
+  const handleClearAll = () => {
+    if (isVerifying || password.length === 0) return;
+    setErrorMsg(null);
+    setPassword("");
+  };
+
+  const handleUnlock = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!password.trim() || isVerifying) return;
 
     setIsVerifying(true);
@@ -49,10 +100,18 @@ export function SavingsLockScreen({
           onUnlocked();
         }, 320);
       } else {
-        setErrorMsg("Mật khẩu không chính xác. Vui lòng thử lại.");
+        setErrorMsg(
+          isPinUi
+            ? "Mã PIN không chính xác. Vui lòng thử lại."
+            : "Mật khẩu không chính xác. Vui lòng thử lại."
+        );
         setShakeCount((c) => c + 1);
         setPassword("");
-        inputRef.current?.focus();
+        const isDesktop =
+          typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches;
+        if (!isPinUi || isDesktop) {
+          inputRef.current?.focus();
+        }
       }
     } catch {
       setErrorMsg("Không thể xác thực mật khẩu lúc này.");
@@ -84,8 +143,10 @@ export function SavingsLockScreen({
     }
   };
 
+  const pinDotSlots = Math.max(4, Math.min(12, password.length || 4));
+
   return (
-    <div className="min-h-[68vh] flex items-center justify-center py-8 px-2">
+    <div className="min-h-[68vh] flex items-center justify-center py-4 sm:py-8 px-1 sm:px-2">
       <motion.div
         key={shakeCount}
         initial={{ opacity: 0, y: 12, x: shakeCount > 0 ? -8 : 0 }}
@@ -93,63 +154,192 @@ export function SavingsLockScreen({
         transition={{ type: "spring", stiffness: 450, damping: 24 }}
         className="w-full max-w-md bg-card rounded-3xl border border-border/80 shadow-2xl overflow-hidden"
       >
-        <div className="px-6 pt-7 pb-5 text-center bg-gradient-to-b from-emerald-500/[0.12] via-teal-500/[0.04] to-transparent">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20 mb-4">
-            {showForgotMode ? <KeyRound className="w-7 h-7" /> : <Lock className="w-7 h-7" />}
+        <div className="px-5 sm:px-6 pt-6 sm:pt-7 pb-4 sm:pb-5 text-center bg-gradient-to-b from-emerald-500/[0.12] via-teal-500/[0.04] to-transparent">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20 mb-3 sm:mb-4">
+            {showForgotMode ? (
+              <KeyRound className="w-6 h-6 sm:w-7 sm:h-7" />
+            ) : (
+              <Lock className="w-6 h-6 sm:w-7 sm:h-7" />
+            )}
           </div>
-          <h1 className="text-xl font-bold text-foreground tracking-tight">
-            {showForgotMode ? "Gỡ khóa mật khẩu tiết kiệm" : "Tiền tiết kiệm đang được khóa"}
+          <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
+            {showForgotMode
+              ? "Gỡ khóa mật khẩu tiết kiệm"
+              : "Tiền tiết kiệm đang được khóa"}
           </h1>
           <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
             {showForgotMode
               ? userEmail
                 ? "Nhập đúng địa chỉ email tài khoản đang đăng nhập để xác nhận gỡ khóa bảo vệ."
                 : "Xác nhận gỡ bỏ mật khẩu khóa để vào lại module Tiền tiết kiệm."
-              : "Nhập mật khẩu bảo vệ riêng để xem số dư, lịch sử và bảng tổng hợp tiết kiệm của bạn."}
+              : isPinUi
+                ? "Nhập mã PIN bảo vệ để xem số dư, lịch sử và bảng tổng hợp tiết kiệm."
+                : "Nhập mật khẩu bảo vệ riêng để xem số dư, lịch sử và bảng tổng hợp tiết kiệm."}
           </p>
         </div>
 
-        <div className="px-6 pb-6">
+        <div className="px-5 sm:px-6 pb-6">
           {!showForgotMode ? (
             <form onSubmit={handleUnlock} className="space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="savings-unlock-password"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
-                >
-                  Mật khẩu bảo vệ
-                </label>
-                <div className="relative">
-                  <input
-                    ref={inputRef}
-                    id="savings-unlock-password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (errorMsg) setErrorMsg(null);
-                    }}
-                    placeholder="Nhập mật khẩu mở khóa..."
-                    autoComplete="current-password"
-                    className="w-full pl-4 pr-11 py-3 rounded-xl bg-secondary/45 focus:bg-background border border-border/80 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none text-sm font-semibold text-foreground transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
-                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
+              {/* GIAO DIỆN MOBILE CHẾ ĐỘ MÃ PIN: Chấm tròn PIN + Bàn phím số tròn chuẩn iPhone (không bật bàn phím chữ) */}
+              {isPinUi && (
+                <div className="sm:hidden space-y-4">
+                  {/* Khung hiển thị chấm tròn PIN / số PIN */}
+                  <div className="relative flex items-center justify-center min-h-[52px] px-10 py-2.5 rounded-2xl bg-secondary/45 border border-border/80">
+                    {password.length === 0 ? (
+                      <div className="flex items-center gap-3">
+                        {[0, 1, 2, 3].map((idx) => (
+                          <span
+                            key={idx}
+                            className="w-3.5 h-3.5 rounded-full border-2 border-muted-foreground/40"
+                          />
+                        ))}
+                      </div>
+                    ) : showPassword ? (
+                      <span className="text-xl font-extrabold tracking-[0.28em] text-foreground tabular-nums">
+                        {password}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2.5 flex-wrap justify-center">
+                        {Array.from({ length: pinDotSlots }).map((_, idx) => {
+                          const filled = idx < password.length;
+                          return (
+                            <span
+                              key={idx}
+                              className={cn(
+                                "w-3.5 h-3.5 rounded-full transition-all duration-150",
+                                filled
+                                  ? "bg-emerald-500 scale-110 shadow-[0_0_10px_rgba(16,185,129,0.55)]"
+                                  : "border-2 border-muted-foreground/35"
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
 
-              {errorMsg && (
-                <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-xs text-rose-500">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+                      aria-label={showPassword ? "Ẩn mã PIN" : "Hiện mã PIN"}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  {errorMsg && (
+                    <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-rose-500/12 border border-rose-500/30 text-xs text-rose-500">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{errorMsg}</span>
+                    </div>
+                  )}
+
+                  {/* Bàn phím số tròn chuẩn iPhone (1..9, Xóa, 0, Backspace) */}
+                  <div className="grid grid-cols-3 gap-3 max-w-[260px] mx-auto pt-1 select-none">
+                    {IPHONE_KEYPAD_KEYS.map((k) => (
+                      <button
+                        key={k.digit}
+                        type="button"
+                        disabled={isVerifying}
+                        onClick={() => handleDigitPress(k.digit)}
+                        className="w-[74px] h-[74px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
+                      >
+                        <span className="text-[26px] font-semibold leading-none text-foreground tabular-nums">
+                          {k.digit}
+                        </span>
+                        <span className="text-[9px] font-bold tracking-[0.16em] text-muted-foreground mt-1 min-h-[11px]">
+                          {k.letters}
+                        </span>
+                      </button>
+                    ))}
+
+                    {/* Hàng 4: Xóa hết | Số 0 | Xóa 1 số */}
+                    <button
+                      type="button"
+                      disabled={isVerifying || password.length === 0}
+                      onClick={handleClearAll}
+                      className="w-[74px] h-[74px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
+                      aria-label="Xóa toàn bộ mã PIN"
+                    >
+                      Xóa
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isVerifying}
+                      onClick={() => handleDigitPress("0")}
+                      className="w-[74px] h-[74px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
+                    >
+                      <span className="text-[26px] font-semibold leading-none text-foreground tabular-nums">
+                        0
+                      </span>
+                      <span className="text-[10px] font-bold text-muted-foreground mt-0.5 leading-none">
+                        +
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isVerifying || password.length === 0}
+                      onClick={handleBackspace}
+                      className="w-[74px] h-[74px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-foreground/85 disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
+                      aria-label="Xóa một số"
+                    >
+                      <Delete className="w-6 h-6" />
+                    </button>
+                  </div>
                 </div>
               )}
+
+              {/* Ô NHẬP CHUẨN (luôn hiện trên PC; hoặc hiện trên Mobile khi dùng mật khẩu chữ) */}
+              <div className={cn("space-y-3", isPinUi && "hidden sm:block")}>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="savings-unlock-password"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
+                  >
+                    {isPinUi ? "Mã PIN bảo vệ (chỉ số)" : "Mật khẩu bảo vệ"}
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={inputRef}
+                      id="savings-unlock-password"
+                      type={showPassword ? "text" : "password"}
+                      inputMode={isPinUi ? "numeric" : "text"}
+                      pattern={isPinUi ? "[0-9]*" : undefined}
+                      maxLength={isPinUi ? 12 : 64}
+                      value={password}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setPassword(isPinUi ? raw.replace(/\D/g, "") : raw);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      placeholder={isPinUi ? "Nhập mã PIN số..." : "Nhập mật khẩu mở khóa..."}
+                      autoComplete="current-password"
+                      className={cn(
+                        "w-full pl-4 pr-11 py-3 rounded-xl bg-secondary/45 focus:bg-background border border-border/80 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none text-sm font-semibold text-foreground transition-all",
+                        isPinUi && "tracking-[0.22em] tabular-nums"
+                      )}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-xs text-rose-500">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+              </div>
 
               <div className="pt-1 flex justify-center">
                 <LiquidGlassButton
@@ -166,21 +356,39 @@ export function SavingsLockScreen({
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-2 text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between gap-2 pt-2 text-[11px] text-muted-foreground flex-wrap">
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  Mã hóa SHA-256 an toàn
+                  Mã hóa SHA-256
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgotMode(true);
-                    setErrorMsg(null);
-                  }}
-                  className="font-semibold text-primary hover:underline cursor-pointer"
-                >
-                  Quên mật khẩu?
-                </button>
+
+                <div className="flex items-center gap-3">
+                  {lockMode === "pin" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForceTextMode((v) => !v);
+                        setPassword("");
+                        setErrorMsg(null);
+                      }}
+                      className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <Keyboard className="w-3 h-3" />
+                      <span>{forceTextMode ? "Dùng bàn phím số" : "Nhập chữ?"}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotMode(true);
+                      setErrorMsg(null);
+                    }}
+                    className="font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Quên mật khẩu?
+                  </button>
+                </div>
               </div>
             </form>
           ) : (
