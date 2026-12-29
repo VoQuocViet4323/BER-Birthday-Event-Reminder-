@@ -10,7 +10,7 @@ import { useUserSettings } from "@/hooks/use-user-settings";
 import { useMessengerNetwork } from "@/hooks/use-messenger";
 import { useTasks } from "@/hooks/use-tasks";
 import { createClient } from "@/lib/supabase/client";
-import { LogOut, Settings, Sparkles, ShieldCheck, RefreshCw, MessageCircle, ClipboardList } from "lucide-react";
+import { LogOut, Settings, Sparkles, ShieldCheck, RefreshCw, MessageCircle, ClipboardList, PiggyBank } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +65,13 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
       localStorage.removeItem("ber-user-profile");
       localStorage.removeItem("ber-user-settings");
       localStorage.removeItem("ber-local-events");
+      // Khóa lại phiên Tiền tiết kiệm khi đăng xuất
+      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith("ber-savings-unlocked:")) {
+          sessionStorage.removeItem(k);
+        }
+      }
     } catch (e) {
       console.error("Lỗi xóa thông tin ghi nhớ khi đăng xuất:", e);
     }
@@ -160,6 +167,21 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
                   {inProgressCount > 9 ? "9+" : inProgressCount}
                 </span>
               )}
+            </Link>
+
+            {/* Nút mở nhanh Tiền tiết kiệm trên Tablet (Mobile có sẵn trong menu Avatar, PC có ở Sidebar) */}
+            <Link
+              href="/savings"
+              className={cn(
+                "hidden sm:flex lg:hidden relative w-10 h-10 rounded-2xl items-center justify-center transition-all active:scale-95 border focus-visible:outline-2 focus-visible:outline-primary cursor-pointer shadow-xs touch-manipulation",
+                pathname === "/savings"
+                  ? "bg-gradient-to-br from-emerald-500 to-teal-500 text-white border-transparent shadow-soft"
+                  : "bg-secondary/80 hover:bg-secondary text-foreground hover:text-emerald-500 border-border/70"
+              )}
+              title="Tiền tiết kiệm"
+              aria-label="Mở Tiền tiết kiệm"
+            >
+              <PiggyBank className="w-5 h-5" />
             </Link>
 
             {/* Nút mở nhanh Messenger (Hỗ trợ 1 chạm cho cả Mobile & PC kèm badge realtime) */}
@@ -263,6 +285,15 @@ export function AppHeader({ onOpenCreateModal }: AppHeaderProps) {
                     >
                       <ClipboardList className="w-4 h-4 text-emerald-500" />
                       <span>Công việc cần làm</span>
+                    </Link>
+
+                    <Link
+                      href="/savings"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl text-foreground hover:bg-secondary active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
+                    >
+                      <PiggyBank className="w-4 h-4 text-teal-500" />
+                      <span>Tiền tiết kiệm</span>
                     </Link>
 
                     <Link

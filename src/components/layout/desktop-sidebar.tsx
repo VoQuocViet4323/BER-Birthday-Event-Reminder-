@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   MessageCircle,
   ClipboardList,
+  PiggyBank,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEvents } from "@/hooks/use-events";
@@ -50,6 +51,11 @@ export function DesktopSidebar({ onOpenCreateModal }: DesktopSidebarProps) {
       href: "/tasks",
       icon: ClipboardList,
       badge: inProgressCount > 0 ? (inProgressCount > 99 ? "99+" : inProgressCount) : undefined,
+    },
+    {
+      label: "Tiền tiết kiệm",
+      href: "/savings",
+      icon: PiggyBank,
     },
     {
       label: "Messenger",

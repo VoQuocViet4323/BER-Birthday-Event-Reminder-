@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Calendar, List, Settings, Plus, X, MessageCircle, ClipboardList } from "lucide-react";
+import { Search, Calendar, List, Settings, Plus, X, MessageCircle, ClipboardList, PiggyBank } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEvents } from "@/hooks/use-events";
 
@@ -193,6 +193,16 @@ export function CommandMenu({ onOpenCreateModal }: CommandMenuProps) {
                 >
                   <ClipboardList className="w-4 h-4 text-emerald-500" />
                   <span>Công việc • Quản lý & Ghi chú</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsOpen(false);
+                    router.push("/savings");
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left text-sm hover:bg-muted text-foreground transition-colors"
+                >
+                  <PiggyBank className="w-4 h-4 text-teal-500" />
+                  <span>Tiền tiết kiệm • Tổng hợp & Xuất Excel</span>
                 </button>
                 <button
                   onClick={() => {
