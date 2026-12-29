@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
+  ArrowLeft,
   Delete,
   Eye,
   EyeOff,
@@ -43,6 +46,8 @@ export function SavingsLockScreen({
   onUnlocked,
   onResetLock,
 }: SavingsLockScreenProps) {
+  const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [forceTextMode, setForceTextMode] = useState(false);
@@ -57,6 +62,15 @@ export function SavingsLockScreen({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const isPinUi = lockMode === "pin" && !forceTextMode;
+
+  useEffect(() => {
+    setMounted(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   useEffect(() => {
     // Trên PC tự focus ô nhập; trên Mobile ở chế độ PIN dùng bàn phím số tròn iPhone nên không bật bàn phím hệ thống
@@ -145,21 +159,40 @@ export function SavingsLockScreen({
 
   const pinDotSlots = Math.max(4, Math.min(12, password.length || 4));
 
-  return (
-    <div className="min-h-[68vh] flex items-center justify-center py-4 sm:py-8 px-1 sm:px-2">
+  if (!mounted || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-background/95 backdrop-blur-xl overflow-y-auto overscroll-contain flex flex-col items-center justify-center p-3 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <motion.div
         key={shakeCount}
-        initial={{ opacity: 0, y: 12, x: shakeCount > 0 ? -8 : 0 }}
-        animate={{ opacity: 1, y: 0, x: 0 }}
-        transition={{ type: "spring", stiffness: 450, damping: 24 }}
-        className="w-full max-w-md bg-card rounded-3xl border border-border/80 shadow-2xl overflow-hidden"
+        initial={{ opacity: 0, y: 18, scale: 0.96, x: shakeCount > 0 ? -8 : 0 }}
+        animate={{ opacity: 1, y: 0, scale: 1, x: 0 }}
+        transition={{ type: "spring", stiffness: 420, damping: 26 }}
+        className="relative w-full max-w-[390px] sm:max-w-md bg-card rounded-3xl border border-border/80 shadow-2xl overflow-hidden my-auto"
       >
-        <div className="px-5 sm:px-6 pt-6 sm:pt-7 pb-4 sm:pb-5 text-center bg-gradient-to-b from-emerald-500/[0.12] via-teal-500/[0.04] to-transparent">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20 mb-3 sm:mb-4">
+        {/* Nút Quay lại gọn ở góc trái trên để thoát khỏi màn hình khóa bất cứ lúc nào */}
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== "undefined" && window.history.length > 1) {
+              router.back();
+            } else {
+              router.push("/dashboard");
+            }
+          }}
+          className="absolute left-3.5 top-3.5 z-10 inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-secondary/75 hover:bg-secondary border border-border/60 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer touch-manipulation"
+          aria-label="Quay lại"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Quay lại</span>
+        </button>
+
+        <div className="px-5 sm:px-6 pt-11 sm:pt-12 pb-3.5 sm:pb-5 text-center bg-gradient-to-b from-emerald-500/[0.12] via-teal-500/[0.04] to-transparent">
+          <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20 mb-2.5 sm:mb-4">
             {showForgotMode ? (
-              <KeyRound className="w-6 h-6 sm:w-7 sm:h-7" />
+              <KeyRound className="w-5 h-5 sm:w-7 sm:h-7" />
             ) : (
-              <Lock className="w-6 h-6 sm:w-7 sm:h-7" />
+              <Lock className="w-5 h-5 sm:w-7 sm:h-7" />
             )}
           </div>
           <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
@@ -167,7 +200,7 @@ export function SavingsLockScreen({
               ? "Gỡ khóa mật khẩu tiết kiệm"
               : "Tiền tiết kiệm đang được khóa"}
           </h1>
-          <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+          <p className="text-[11.5px] sm:text-xs text-muted-foreground mt-1 leading-relaxed">
             {showForgotMode
               ? userEmail
                 ? "Nhập đúng địa chỉ email tài khoản đang đăng nhập để xác nhận gỡ khóa bảo vệ."
@@ -178,20 +211,20 @@ export function SavingsLockScreen({
           </p>
         </div>
 
-        <div className="px-5 sm:px-6 pb-6">
+        <div className="px-5 sm:px-6 pb-5 sm:pb-6">
           {!showForgotMode ? (
-            <form onSubmit={handleUnlock} className="space-y-4">
+            <form onSubmit={handleUnlock} className="space-y-3.5 sm:space-y-4">
               {/* GIAO DIỆN MOBILE CHẾ ĐỘ MÃ PIN: Chấm tròn PIN + Bàn phím số tròn chuẩn iPhone (không bật bàn phím chữ) */}
               {isPinUi && (
-                <div className="sm:hidden space-y-4">
+                <div className="sm:hidden space-y-3.5">
                   {/* Khung hiển thị chấm tròn PIN / số PIN */}
-                  <div className="relative flex items-center justify-center min-h-[52px] px-10 py-2.5 rounded-2xl bg-secondary/45 border border-border/80">
+                  <div className="relative flex items-center justify-center min-h-[48px] px-10 py-2 rounded-2xl bg-secondary/45 border border-border/80">
                     {password.length === 0 ? (
                       <div className="flex items-center gap-3">
                         {[0, 1, 2, 3].map((idx) => (
                           <span
                             key={idx}
-                            className="w-3.5 h-3.5 rounded-full border-2 border-muted-foreground/40"
+                            className="w-3 h-3 rounded-full border-2 border-muted-foreground/40"
                           />
                         ))}
                       </div>
@@ -207,7 +240,7 @@ export function SavingsLockScreen({
                             <span
                               key={idx}
                               className={cn(
-                                "w-3.5 h-3.5 rounded-full transition-all duration-150",
+                                "w-3 h-3 rounded-full transition-all duration-150",
                                 filled
                                   ? "bg-emerald-500 scale-110 shadow-[0_0_10px_rgba(16,185,129,0.55)]"
                                   : "border-2 border-muted-foreground/35"
@@ -236,19 +269,19 @@ export function SavingsLockScreen({
                   )}
 
                   {/* Bàn phím số tròn chuẩn iPhone (1..9, Xóa, 0, Backspace) */}
-                  <div className="grid grid-cols-3 gap-3 max-w-[260px] mx-auto pt-1 select-none">
+                  <div className="grid grid-cols-3 gap-2.5 max-w-[244px] mx-auto pt-0.5 select-none">
                     {IPHONE_KEYPAD_KEYS.map((k) => (
                       <button
                         key={k.digit}
                         type="button"
                         disabled={isVerifying}
                         onClick={() => handleDigitPress(k.digit)}
-                        className="w-[74px] h-[74px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
+                        className="w-[68px] h-[68px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
                       >
-                        <span className="text-[26px] font-semibold leading-none text-foreground tabular-nums">
+                        <span className="text-[24px] font-semibold leading-none text-foreground tabular-nums">
                           {k.digit}
                         </span>
-                        <span className="text-[9px] font-bold tracking-[0.16em] text-muted-foreground mt-1 min-h-[11px]">
+                        <span className="text-[8.5px] font-bold tracking-[0.16em] text-muted-foreground mt-1 min-h-[10px]">
                           {k.letters}
                         </span>
                       </button>
@@ -259,7 +292,7 @@ export function SavingsLockScreen({
                       type="button"
                       disabled={isVerifying || password.length === 0}
                       onClick={handleClearAll}
-                      className="w-[74px] h-[74px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
+                      className="w-[68px] h-[68px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
                       aria-label="Xóa toàn bộ mã PIN"
                     >
                       Xóa
@@ -269,9 +302,9 @@ export function SavingsLockScreen({
                       type="button"
                       disabled={isVerifying}
                       onClick={() => handleDigitPress("0")}
-                      className="w-[74px] h-[74px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
+                      className="w-[68px] h-[68px] mx-auto rounded-full bg-secondary/80 dark:bg-white/[0.08] hover:bg-secondary dark:hover:bg-white/[0.14] active:bg-emerald-500/25 active:scale-90 border border-border/75 dark:border-white/10 shadow-sm flex flex-col items-center justify-center transition-all duration-100 cursor-pointer touch-manipulation"
                     >
-                      <span className="text-[26px] font-semibold leading-none text-foreground tabular-nums">
+                      <span className="text-[24px] font-semibold leading-none text-foreground tabular-nums">
                         0
                       </span>
                       <span className="text-[10px] font-bold text-muted-foreground mt-0.5 leading-none">
@@ -283,10 +316,10 @@ export function SavingsLockScreen({
                       type="button"
                       disabled={isVerifying || password.length === 0}
                       onClick={handleBackspace}
-                      className="w-[74px] h-[74px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-foreground/85 disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
+                      className="w-[68px] h-[68px] mx-auto rounded-full hover:bg-secondary/60 active:scale-90 text-foreground/85 disabled:opacity-30 flex items-center justify-center transition-all cursor-pointer touch-manipulation"
                       aria-label="Xóa một số"
                     >
-                      <Delete className="w-6 h-6" />
+                      <Delete className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
@@ -450,6 +483,7 @@ export function SavingsLockScreen({
           )}
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 }
