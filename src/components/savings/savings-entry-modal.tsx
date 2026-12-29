@@ -217,19 +217,21 @@ export function SavingsEntryModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                <div className="space-y-1.5 min-w-0">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                     Ngày gửi
                   </label>
-                  <input
-                    type="date"
-                    value={savedDate}
-                    onChange={(e) => setSavedDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-secondary/45 border border-border/80 text-xs font-semibold text-foreground focus:outline-none focus:border-primary"
-                  />
+                  <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-secondary/45 focus-within:bg-background focus-within:border-primary transition-colors">
+                    <input
+                      type="date"
+                      value={savedDate}
+                      onChange={(e) => setSavedDate(e.target.value)}
+                      className="block w-full min-w-0 max-w-full box-border appearance-none bg-transparent px-3 py-2.5 text-sm sm:text-xs font-semibold text-foreground focus:outline-none text-left"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 min-w-0">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                     Ghi chú
                   </label>
@@ -239,7 +241,7 @@ export function SavingsEntryModal({
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="VD: Trích lương, thưởng..."
-                    className="w-full px-3 py-2.5 rounded-xl bg-secondary/45 border border-border/80 text-xs text-foreground focus:outline-none focus:border-primary"
+                    className="block w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl bg-secondary/45 border border-border/80 text-sm sm:text-xs text-foreground focus:outline-none focus:border-primary"
                   />
                 </div>
               </div>

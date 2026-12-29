@@ -47,11 +47,11 @@ import { cn } from "@/lib/utils";
 type SavingsViewTab = "monthly" | "yearly" | "details";
 
 const QUICK_ADD_PRESETS = [
-  { label: "+500k", value: 500_000 },
-  { label: "+1 triệu", value: 1_000_000 },
-  { label: "+2 triệu", value: 2_000_000 },
-  { label: "+5 triệu", value: 5_000_000 },
-  { label: "+10 triệu", value: 10_000_000 },
+  { label: "+500k", fullLabel: "+500k", value: 500_000 },
+  { label: "+1tr", fullLabel: "+1 triệu", value: 1_000_000 },
+  { label: "+2tr", fullLabel: "+2 triệu", value: 2_000_000 },
+  { label: "+5tr", fullLabel: "+5 triệu", value: 5_000_000 },
+  { label: "+10tr", fullLabel: "+10 triệu", value: 10_000_000 },
 ];
 
 function getTodayIso(): string {
@@ -534,7 +534,7 @@ export function SavingsWorkspace() {
       {/* Bố cục chính 2 cột trên PC: Trái = Panel Nhập tiền tiết kiệm | Phải = Bảng tổng hợp 12 tháng & Đối chiếu các năm */}
       <div className="grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] gap-5 items-start">
         {/* Cột trái: Form nhập tiền tiết kiệm theo tháng */}
-        <section className="bg-card rounded-3xl border border-border/80 p-5 shadow-xs space-y-4 xl:sticky xl:top-20">
+        <section className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 shadow-xs space-y-4 xl:sticky xl:top-20 overflow-hidden min-w-0">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-border/60">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
@@ -654,8 +654,8 @@ export function SavingsWorkspace() {
                 </p>
               )}
 
-              {/* Các nút cộng nhanh số tiền */}
-              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              {/* Các nút cộng nhanh số tiền (1 hàng gọn đều trên Mobile & PC) */}
+              <div className="grid grid-cols-5 sm:flex sm:flex-wrap items-center gap-1.5 pt-0.5">
                 {QUICK_ADD_PRESETS.map((preset) => (
                   <button
                     key={preset.value}
@@ -663,33 +663,36 @@ export function SavingsWorkspace() {
                     onClick={() =>
                       setFormAmountRaw(formatMoneyInput(parsedFormAmount + preset.value))
                     }
-                    className="px-2.5 py-1.5 rounded-xl bg-secondary/70 hover:bg-emerald-500/15 hover:text-emerald-500 border border-border/60 hover:border-emerald-500/35 text-[11px] font-bold transition-all active:scale-95 cursor-pointer touch-manipulation"
+                    className="px-1.5 sm:px-2.5 py-2 sm:py-1.5 rounded-xl bg-secondary/70 hover:bg-emerald-500/15 hover:text-emerald-500 border border-border/60 hover:border-emerald-500/35 text-[11px] font-bold transition-all active:scale-95 cursor-pointer touch-manipulation text-center whitespace-nowrap"
                   >
-                    {preset.label}
+                    <span className="sm:hidden">{preset.label}</span>
+                    <span className="hidden sm:inline">{preset.fullLabel}</span>
                   </button>
                 ))}
               </div>
             </div>
 
             {/* Ngày gửi & Ghi chú */}
-            <div className="space-y-3">
-              <div className="space-y-1.5">
+            <div className="space-y-3 min-w-0">
+              <div className="space-y-1.5 min-w-0">
                 <label
                   htmlFor="savings-form-date"
                   className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
                 >
                   Ngày gửi tiết kiệm
                 </label>
-                <input
-                  id="savings-form-date"
-                  type="date"
-                  value={formDate}
-                  onChange={(e) => setFormDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-secondary/45 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-xs font-semibold text-foreground"
-                />
+                <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border/80 bg-secondary/45 focus-within:bg-background focus-within:border-emerald-500 transition-colors">
+                  <input
+                    id="savings-form-date"
+                    type="date"
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                    className="block w-full min-w-0 max-w-full box-border appearance-none bg-transparent px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-foreground focus:outline-none text-left"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <label
                   htmlFor="savings-form-note"
                   className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground"
@@ -703,7 +706,7 @@ export function SavingsWorkspace() {
                   value={formNote}
                   onChange={(e) => setFormNote(e.target.value)}
                   placeholder="VD: Trích lương tháng, thưởng dự án, gửi sổ..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-secondary/45 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-xs text-foreground placeholder:text-muted-foreground/60"
+                  className="block w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl bg-secondary/45 focus:bg-background border border-border/80 focus:border-emerald-500 focus:outline-none text-sm sm:text-xs text-foreground placeholder:text-muted-foreground/60"
                 />
               </div>
             </div>
@@ -742,14 +745,15 @@ export function SavingsWorkspace() {
                 aria-selected={activeTab === "monthly"}
                 onClick={() => setActiveTab("monthly")}
                 className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap",
+                  "min-w-0 py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap overflow-hidden",
                   activeTab === "monthly"
                     ? "bg-card text-emerald-500 shadow-xs border border-border/70"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <Table2 className="w-3.5 h-3.5 shrink-0" />
-                <span>12 tháng ({selectedYear})</span>
+                <Table2 className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="sm:hidden truncate">12 tháng</span>
+                <span className="hidden sm:inline">12 tháng ({selectedYear})</span>
               </button>
 
               <button
@@ -758,14 +762,15 @@ export function SavingsWorkspace() {
                 aria-selected={activeTab === "yearly"}
                 onClick={() => setActiveTab("yearly")}
                 className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap",
+                  "min-w-0 py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap overflow-hidden",
                   activeTab === "yearly"
                     ? "bg-card text-primary shadow-xs border border-border/70"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                <span>Đối chiếu năm</span>
+                <TrendingUp className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="sm:hidden truncate">Các năm</span>
+                <span className="hidden sm:inline">Đối chiếu năm</span>
               </button>
 
               <button
@@ -774,14 +779,14 @@ export function SavingsWorkspace() {
                 aria-selected={activeTab === "details"}
                 onClick={() => setActiveTab("details")}
                 className={cn(
-                  "py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap",
+                  "min-w-0 py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer whitespace-nowrap overflow-hidden",
                   activeTab === "details"
                     ? "bg-card text-foreground shadow-xs border border-border/70"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <History className="w-3.5 h-3.5 shrink-0" />
-                <span>Chi tiết ({selectedSummary.entryCount})</span>
+                <History className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="truncate">Chi tiết ({selectedSummary.entryCount})</span>
               </button>
             </div>
 
